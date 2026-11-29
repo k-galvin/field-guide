@@ -70,6 +70,7 @@ export const KNOWN_CITY_META = {
   'philadelphia': { code: 'PHL', country: 'Pennsylvania', region: 'americas', type: 'city' },
   'miami': { code: 'MIA', country: 'Florida', region: 'americas', type: 'city' },
   'memphis': { code: 'MEM', country: 'Tennessee', region: 'americas', type: 'city' },
+  'oahu': { code: 'HNL', country: 'Hawaii', region: 'americas', type: 'area' },
 
   // Americas - International
   'banff': { code: 'BAN', country: 'Canada', region: 'americas', type: 'area' },
