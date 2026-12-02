@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { calculateDistanceKm, estimateWalkMinutes, sequenceDayLoop, calculateLoopStats } from '../js/day-loop.js';
+import { calculateDistanceKm, estimateWalkMinutes, sequenceDayLoop, calculateLoopStats, generateGoogleMapsPlaceUrl } from '../js/day-loop.js';
 import { parseKML } from '../js/kml-parser.js';
 
 console.log('Testing day loop math...');
@@ -336,5 +336,37 @@ assert(!getPendingSpotUpserts().has('sf-ferry-building'), 'Clearing pending upse
 clearSpotPendingDelete('sf-ferry-building');
 assert(!getPendingSpotDeletes().has('sf-ferry-building'), 'Clearing pending delete should remove spot ID');
 console.log('✓ Pending sync queue tracks upserts and deletes cleanly');
+
+console.log('Testing Google Maps place search URL generation...');
+const placeUrl1 = generateGoogleMapsPlaceUrl({
+  name: 'Satén Japanese Tea',
+  neighborhood: 'Nishi-Ogikubo',
+  city: 'Tokyo',
+  lat: 35.7032,
+  lng: 139.5985
+});
+assert.strictEqual(
+  placeUrl1,
+  'https://www.google.com/maps/search/?api=1&query=Sat%C3%A9n%20Japanese%20Tea%2C%20Nishi-Ogikubo%2C%20Tokyo'
+);
+// Short name must not suppress city name
+const placeUrlShort = generateGoogleMapsPlaceUrl({ name: 'Bar', city: 'Barcelona' });
+assert.strictEqual(
+  placeUrlShort,
+  'https://www.google.com/maps/search/?api=1&query=Bar%2C%20Barcelona'
+);
+// Deduplicate when name already includes city
+const placeUrlDedup = generateGoogleMapsPlaceUrl({ name: 'Paris Baguette', city: 'Paris' });
+assert.strictEqual(
+  placeUrlDedup,
+  'https://www.google.com/maps/search/?api=1&query=Paris%20Baguette'
+);
+// Fallback to coordinates if name is missing
+const placeUrlCoords = generateGoogleMapsPlaceUrl({ name: '', lat: 35.65, lng: 139.70 });
+assert.strictEqual(
+  placeUrlCoords,
+  'https://www.google.com/maps/search/?api=1&query=35.65,139.7'
+);
+console.log('✓ Google Maps place search URL generation verified');
 
 console.log('All Day Loop algorithms & Destination Atlas verified successfully!');

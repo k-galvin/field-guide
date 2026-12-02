@@ -137,6 +137,40 @@ export function generateMultiWaypointUrl(orderedSpots, preferApple = false) {
 }
 
 /**
+ * Generates a Google Maps Place Search URL using spot name + location so Google Maps
+ * opens the live business listing (hours, reviews, photos, Save button, and directions)
+ * instead of a raw coordinate pin.
+ */
+export function generateGoogleMapsPlaceUrl(spot) {
+  if (!spot) return '#';
+
+  const parts = [];
+  const addPart = (val) => {
+    const trimmed = typeof val === 'string' ? val.trim() : '';
+    if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
+    if (parts.some(p => p.toLowerCase().includes(lower))) return;
+    parts.push(trimmed);
+  };
+
+  addPart(spot.name);
+  addPart(spot.neighborhood);
+  if (spot.city && spot.city.toLowerCase() !== 'all') {
+    addPart(spot.city);
+  }
+
+  if (parts.length > 0) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(', '))}`;
+  }
+
+  if (typeof spot.lat === 'number' && typeof spot.lng === 'number') {
+    return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+  }
+
+  return '#';
+}
+
+/**
  * Generates single-spot navigation link
  */
 export function generateSingleNavigationUrl(lat, lng, preferApple = false) {

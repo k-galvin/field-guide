@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32x32.png?v=2">
   <link rel="manifest" href="manifest.json?v=2">
   <link rel="stylesheet" href="css/leaflet.css">
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body>
 
@@ -57,7 +57,7 @@
       <button id="btn-add-spot" class="btn btn-primary">
         + add spot
       </button>
-      <button id="btn-export-backup" class="btn" title="Export backup JSON">
+      <button id="btn-export-backup" class="btn" title="Export city list to Google Maps or download Backup JSON">
         export
       </button>
     </div>
@@ -529,9 +529,60 @@
     </div>
   </div>
 
+  <!-- Drawer: Export City List to Google Maps & Backup JSON -->
+  <dialog id="drawer-export" class="export-drawer" closedby="any" aria-labelledby="drawer-export-title">
+    <div class="export-drawer-inner">
+      <div class="export-drawer-header">
+        <div>
+          <div class="atlas-modal-overline">GOOGLE MAPS &amp; BACKUP</div>
+          <h1 class="modal-title" id="drawer-export-title">Move to Google Maps</h1>
+        </div>
+        <button type="button" class="modal-close-btn" id="btn-close-export-drawer" aria-label="Close export drawer">&times;</button>
+      </div>
+
+      <p class="export-drawer-desc">
+        Tap <strong>open in maps ↗</strong> on each spot to view its live Google Maps page (hours, reviews &amp; walking directions) and tap <strong>Save</strong> to add it to your Google Maps list. Spots auto-check as you go.
+      </p>
+
+      <div class="export-drawer-controls">
+        <div class="export-city-row">
+          <label class="form-label" for="export-city-select">Destination</label>
+          <select id="export-city-select" class="form-select"></select>
+        </div>
+        <div class="export-status-pills" id="export-status-pills" role="group" aria-label="Filter spots by status">
+          <button type="button" class="atlas-type-pill active" data-export-status="wishlist">wishlist (<span id="export-count-wishlist">0</span>)</button>
+          <button type="button" class="atlas-type-pill" data-export-status="all">all (<span id="export-count-all">0</span>)</button>
+          <button type="button" class="atlas-type-pill" data-export-status="visited">visited (<span id="export-count-visited">0</span>)</button>
+        </div>
+        <div class="export-progress-wrap">
+          <div class="export-progress-meta">
+            <span id="export-progress-label" class="export-progress-label">0 of 0 saved</span>
+            <button type="button" id="btn-reset-export-checks" class="export-reset-btn" style="display: none;">reset checks</button>
+          </div>
+          <div class="export-progress-track">
+            <div id="export-progress-fill" class="export-progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="export-spots-list" class="export-spots-list" aria-live="polite">
+        <!-- Populated dynamically via JS -->
+      </div>
+
+      <div class="export-drawer-footer">
+        <button type="button" id="btn-export-json-download" class="btn" title="Download full Field Guide JSON backup">
+          ↓ backup json
+        </button>
+        <button type="button" id="btn-done-export-drawer" class="btn btn-primary" autofocus>
+          Done
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Vendor & Application Scripts -->
   <script src="vendor/leaflet.js"></script>
   <script src="vendor/supabase.js"></script>
-  <script src="js/bundle.js?v=41"></script>
+  <script src="js/bundle.js?v=42"></script>
 </body>
 </html>

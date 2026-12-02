@@ -48,7 +48,7 @@ import {
   sequenceDayLoop,
   calculateLoopStats,
   generateMultiWaypointUrl,
-  generateSingleNavigationUrl
+  generateGoogleMapsPlaceUrl
 } from './day-loop.js';
 import {
   fetchRemoteSpots,
@@ -182,11 +182,24 @@ const btnDeleteSpot = document.getElementById('btn-delete-spot');
 const btnExportBackup = document.getElementById('btn-export-backup');
 const btnManageCities = document.getElementById('btn-manage-cities');
 
-// Modals
+// Modals & Drawers
 const modalSpot = document.getElementById('modal-spot');
 const modalKml = document.getElementById('modal-kml');
 const modalLoop = document.getElementById('modal-loop');
 const modalCities = document.getElementById('modal-cities');
+const drawerExport = document.getElementById('drawer-export');
+const exportCitySelect = document.getElementById('export-city-select');
+const exportStatusPills = document.getElementById('export-status-pills');
+const exportSpotsList = document.getElementById('export-spots-list');
+const exportProgressLabel = document.getElementById('export-progress-label');
+const exportProgressFill = document.getElementById('export-progress-fill');
+const btnResetExportChecks = document.getElementById('btn-reset-export-checks');
+const btnCloseExportDrawer = document.getElementById('btn-close-export-drawer');
+const btnDoneExportDrawer = document.getElementById('btn-done-export-drawer');
+const btnExportJsonDownload = document.getElementById('btn-export-json-download');
+const exportCountWishlist = document.getElementById('export-count-wishlist');
+const exportCountAll = document.getElementById('export-count-all');
+const exportCountVisited = document.getElementById('export-count-visited');
 
 // Forms & Inputs
 const formSpot = document.getElementById('form-spot');
@@ -789,8 +802,11 @@ function setupEventListeners() {
     });
   }
 
-  // Export Backup
-  btnExportBackup.addEventListener('click', () => exportBackupJSON(spots, cities));
+  // Export Drawer (Google Maps checklist + Backup JSON)
+  if (btnExportBackup) {
+    btnExportBackup.addEventListener('click', openExportDrawer);
+  }
+  initExportDrawerListeners();
 
   // Manage Cities & City Atlas
   if (btnManageCities) btnManageCities.addEventListener('click', openCityManagerModal);
@@ -1262,7 +1278,7 @@ function renderSpotCards(allSpots, maxVisibleCount = SPOTS_PAGE_SIZE) {
   // Reconcile and place cards in deterministic order without tearing down DOM layout
   spotsToRender.forEach((spot, idx) => {
     const cat = CATEGORY_MAP.get(spot.category) || { label: 'spot', code: '·', iconSvg: '' };
-    const navUrl = generateSingleNavigationUrl(spot.lat, spot.lng);
+    const mapsUrl = generateGoogleMapsPlaceUrl(spot);
     const distBadge = spot.distanceKm !== undefined
       ? `<span class="badge badge-distance">${formatDistanceAndWalk(spot.distanceKm)}</span>`
       : '';
@@ -1344,8 +1360,8 @@ function renderSpotCards(allSpots, maxVisibleCount = SPOTS_PAGE_SIZE) {
               </button>
             ` : ''}
           </div>
-          <a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="card-nav-link">
-            directions ↗
+          <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="card-nav-link" title="View hours, reviews, and directions on Google Maps">
+            view on maps ↗
           </a>
         </div>
       </div>
@@ -2746,7 +2762,7 @@ function openShareGuideModal() {
       textSummary += `\n`;
       if (s.notes) textSummary += `  Notes: ${s.notes}\n`;
       if (s.hours) textSummary += `  Hours: ${s.hours}\n`;
-      textSummary += `  Directions: ${generateSingleNavigationUrl(s.lat, s.lng)}\n\n`;
+      textSummary += `  Google Maps: ${generateGoogleMapsPlaceUrl(s)}\n\n`;
     });
   });
 
@@ -2868,6 +2884,263 @@ function initAuthControls() {
       closeModal(modalAuth);
     });
   }
+}
+
+/**
+ * Export to Google Maps Drawer (Quick-Save Checklist + Backup JSON)
+ */
+const EXPORT_CHECKED_STORAGE_KEY = 'flaneur_maps_export_checked_v1';
+let exportDrawerCity = 'all';
+let exportDrawerStatus = 'wishlist';
+
+function loadExportCheckedIds() {
+  try {
+    const raw = localStorage.getItem(EXPORT_CHECKED_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveExportCheckedIds(checkedSet) {
+  try {
+    localStorage.setItem(EXPORT_CHECKED_STORAGE_KEY, JSON.stringify(Array.from(checkedSet)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getExportCitySpots(cityKey) {
+  if (!cityKey || cityKey === 'all') return spots.slice();
+  const target = cityKey.toLowerCase();
+  return spots.filter(s => (s.city || '').toLowerCase() === target);
+}
+
+function initExportDrawerListeners() {
+  if (!drawerExport) return;
+
+  if (btnCloseExportDrawer) {
+    btnCloseExportDrawer.addEventListener('click', () => drawerExport.close());
+  }
+  if (btnDoneExportDrawer) {
+    btnDoneExportDrawer.addEventListener('click', () => drawerExport.close());
+  }
+  if (btnExportJsonDownload) {
+    btnExportJsonDownload.addEventListener('click', () => exportBackupJSON(spots, cities));
+  }
+
+  if (exportCitySelect) {
+    exportCitySelect.addEventListener('change', (e) => {
+      exportDrawerCity = e.target.value;
+      renderExportDrawer();
+    });
+  }
+
+  if (exportStatusPills) {
+    exportStatusPills.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-export-status]');
+      if (!btn) return;
+      exportDrawerStatus = btn.dataset.exportStatus;
+      exportStatusPills.querySelectorAll('button[data-export-status]').forEach(b => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderExportDrawer();
+    });
+  }
+
+  if (btnResetExportChecks) {
+    btnResetExportChecks.addEventListener('click', () => {
+      const checked = loadExportCheckedIds();
+      const citySpots = getExportCitySpots(exportDrawerCity);
+      const visibleSpots = exportDrawerStatus === 'all'
+        ? citySpots
+        : citySpots.filter(s => s.status === exportDrawerStatus);
+      visibleSpots.forEach(s => checked.delete(String(s.id)));
+      saveExportCheckedIds(checked);
+      renderExportDrawer();
+    });
+  }
+
+  // Light-dismiss fallback for browsers without native <dialog closedby="any"> support (e.g. Safari)
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const isOutside = (e) => {
+      const r = drawerExport.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    drawerExport.addEventListener('pointerdown', (e) => {
+      pressedOutside = isOutside(e);
+    });
+    drawerExport.addEventListener('pointerup', (e) => {
+      if (pressedOutside && isOutside(e)) {
+        drawerExport.close();
+      }
+      pressedOutside = false;
+    });
+  }
+}
+
+function openExportDrawer() {
+  if (!drawerExport) {
+    exportBackupJSON(spots, cities);
+    return;
+  }
+
+  // Build destination selector with spot counts
+  if (exportCitySelect) {
+    const countsByCity = new Map();
+    spots.forEach(s => {
+      if (!s.city) return;
+      countsByCity.set(s.city, (countsByCity.get(s.city) || 0) + 1);
+    });
+
+    const citiesWithSpots = Array.from(countsByCity.keys()).sort((a, b) => a.localeCompare(b));
+    exportCitySelect.innerHTML = '';
+
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all';
+    allOpt.textContent = `All Destinations (${spots.length})`;
+    exportCitySelect.appendChild(allOpt);
+
+    citiesWithSpots.forEach(cityName => {
+      const opt = document.createElement('option');
+      opt.value = cityName;
+      opt.textContent = `${cityName} (${countsByCity.get(cityName)})`;
+      exportCitySelect.appendChild(opt);
+    });
+
+    // Default to currently active city if it has spots, otherwise 'all'
+    if (activeCity && activeCity !== 'all' && countsByCity.has(activeCity)) {
+      exportDrawerCity = activeCity;
+    } else {
+      exportDrawerCity = 'all';
+    }
+    exportCitySelect.value = exportDrawerCity;
+  }
+
+  // Default to wishlist if there are wishlist spots in the selected city, otherwise all
+  const citySpots = getExportCitySpots(exportDrawerCity);
+  const hasWishlist = citySpots.some(s => s.status === 'wishlist');
+  exportDrawerStatus = hasWishlist ? 'wishlist' : 'all';
+
+  if (exportStatusPills) {
+    exportStatusPills.querySelectorAll('button[data-export-status]').forEach(b => {
+      b.classList.toggle('active', b.dataset.exportStatus === exportDrawerStatus);
+    });
+  }
+
+  renderExportDrawer();
+
+  if (!drawerExport.open) {
+    drawerExport.showModal();
+  }
+}
+
+function updateExportProgressUI(visibleSpots, checkedSet) {
+  const total = visibleSpots.length;
+  const doneCount = visibleSpots.filter(s => checkedSet.has(String(s.id))).length;
+  const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+  if (exportProgressLabel) {
+    exportProgressLabel.textContent = `${doneCount} of ${total} saved`;
+  }
+  if (exportProgressFill) {
+    exportProgressFill.style.width = `${pct}%`;
+  }
+  if (btnResetExportChecks) {
+    btnResetExportChecks.style.display = doneCount > 0 ? 'inline-block' : 'none';
+  }
+}
+
+function renderExportDrawer() {
+  if (!exportSpotsList) return;
+
+  const citySpots = getExportCitySpots(exportDrawerCity);
+  const wishlistCount = citySpots.filter(s => s.status === 'wishlist').length;
+  const visitedCount = citySpots.filter(s => s.status === 'visited').length;
+
+  if (exportCountWishlist) exportCountWishlist.textContent = String(wishlistCount);
+  if (exportCountAll) exportCountAll.textContent = String(citySpots.length);
+  if (exportCountVisited) exportCountVisited.textContent = String(visitedCount);
+
+  const visibleSpots = (exportDrawerStatus === 'all'
+    ? citySpots
+    : citySpots.filter(s => s.status === exportDrawerStatus)
+  ).slice().sort((a, b) => {
+    if (Boolean(a.favorite) !== Boolean(b.favorite)) return a.favorite ? -1 : 1;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+
+  const checkedSet = loadExportCheckedIds();
+  updateExportProgressUI(visibleSpots, checkedSet);
+
+  exportSpotsList.innerHTML = '';
+
+  if (visibleSpots.length === 0) {
+    exportSpotsList.innerHTML = '<div class="export-empty-state">No spots match this filter.</div>';
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+
+  visibleSpots.forEach(spot => {
+    const idStr = String(spot.id);
+    const isChecked = checkedSet.has(idStr);
+    const cat = CATEGORY_MAP.get(spot.category) || { label: 'spot' };
+    const mapsUrl = generateGoogleMapsPlaceUrl(spot);
+
+    const metaParts = [];
+    if (spot.neighborhood) metaParts.push(spot.neighborhood);
+    if (exportDrawerCity === 'all' && spot.city) metaParts.push(spot.city);
+    metaParts.push(cat.label);
+
+    const row = document.createElement('div');
+    row.className = `export-spot-row${isChecked ? ' is-checked' : ''}`;
+
+    row.innerHTML = `
+      <label class="export-spot-left">
+        <input type="checkbox" class="export-spot-checkbox" ${isChecked ? 'checked' : ''}>
+        <span class="export-spot-info">
+          <span class="export-spot-name">${spot.favorite ? '★ ' : ''}${escapeHtml(spot.name)}</span>
+          <span class="export-spot-meta">${escapeHtml(metaParts.join(' · '))}</span>
+        </span>
+      </label>
+      <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="export-spot-open-link" title="Open ${escapeHtml(spot.name)} on Google Maps">
+        open in maps ↗
+      </a>
+    `;
+
+    const checkbox = row.querySelector('.export-spot-checkbox');
+    const openLink = row.querySelector('.export-spot-open-link');
+
+    checkbox.addEventListener('change', () => {
+      const nextChecked = loadExportCheckedIds();
+      if (checkbox.checked) {
+        nextChecked.add(idStr);
+      } else {
+        nextChecked.delete(idStr);
+      }
+      saveExportCheckedIds(nextChecked);
+      row.classList.toggle('is-checked', checkbox.checked);
+      updateExportProgressUI(visibleSpots, nextChecked);
+    });
+
+    openLink.addEventListener('click', () => {
+      if (!checkbox.checked) {
+        checkbox.checked = true;
+        const nextChecked = loadExportCheckedIds();
+        nextChecked.add(idStr);
+        saveExportCheckedIds(nextChecked);
+        row.classList.toggle('is-checked', true);
+        updateExportProgressUI(visibleSpots, nextChecked);
+      }
+    });
+
+    fragment.appendChild(row);
+  });
+
+  exportSpotsList.appendChild(fragment);
 }
 
 /**

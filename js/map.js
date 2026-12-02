@@ -1,7 +1,7 @@
 // Leaflet Map Controller for Flâneur
 
 import { CATEGORIES, CATEGORY_MAP, escapeHtml } from './storage.js';
-import { generateSingleNavigationUrl } from './day-loop.js';
+import { generateGoogleMapsPlaceUrl } from './day-loop.js';
 
 let mapInstance = null;
 let markersLayer = null;
@@ -311,7 +311,7 @@ function handleMarkerSelection(spot) {
  */
 function createSpotPopupElement(spot) {
   const cat = CATEGORY_MAP.get(spot.category) || { label: 'Spot', code: '·' };
-  const navUrl = generateSingleNavigationUrl(spot.lat, spot.lng);
+  const mapsUrl = generateGoogleMapsPlaceUrl(spot);
   const popupContent = document.createElement('div');
   popupContent.className = 'flaneur-popup';
   popupContent.innerHTML = `
@@ -329,8 +329,8 @@ function createSpotPopupElement(spot) {
       ${spot.neighborhood ? `<div class="popup-neighborhood">${escapeHtml(spot.neighborhood.toLowerCase())}</div>` : ''}
       ${spot.notes ? `<p class="popup-notes">${escapeHtml(spot.notes)}</p>` : ''}
       <div class="popup-actions">
-        <a href="${navUrl}" target="_blank" rel="noopener noreferrer" class="popup-btn-nav">
-          directions ↗
+        <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="popup-btn-nav" title="View hours, reviews, and directions on Google Maps">
+          view on maps ↗
         </a>
         <button type="button" class="popup-btn-detail" data-id="${escapeHtml(String(spot.id))}">
           edit
