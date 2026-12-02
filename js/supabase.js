@@ -78,6 +78,26 @@ async function getAuthHeaders(extra = {}) {
   };
 }
 
+const SUPABASE_REQUEST_TIMEOUT_MS = 8000;
+
+function withTimeout(promise, ms = SUPABASE_REQUEST_TIMEOUT_MS) {
+  let timerId;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => reject(new Error('Supabase request timed out')), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timerId));
+}
+
+async function fetchWithTimeout(url, options = {}, ms = SUPABASE_REQUEST_TIMEOUT_MS) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), ms) : null;
+  try {
+    return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
+}
+
 /**
  * Fetch all spots from remote Supabase table
  */
@@ -92,7 +112,9 @@ export async function fetchRemoteSpots() {
       while (hasMore) {
         const from = page * pageSize;
         const to = from + pageSize - 1;
-        const { data, error } = await sb.from(SPOTS_TABLE).select('*').order('name', { ascending: true }).range(from, to);
+        const { data, error } = await withTimeout(
+          sb.from(SPOTS_TABLE).select('*').order('name', { ascending: true }).range(from, to)
+        );
         if (error) throw error;
         if (data && data.length > 0) {
           allRows.push(...data);
@@ -107,7 +129,10 @@ export async function fetchRemoteSpots() {
       }
       return allRows.map(mapRowToSpot);
     } catch (e) {
-      console.warn('Supabase JS fetch failed, falling back to REST:', e);
+      console.warn('Supabase JS fetch failed:', e);
+      if (e && /timed out|522|Failed to fetch/i.test(String(e.message || e))) {
+        return null;
+      }
     }
   }
 
@@ -120,7 +145,7 @@ export async function fetchRemoteSpots() {
     while (hasMore) {
       const from = page * pageSize;
       const to = from + pageSize - 1;
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/${SPOTS_TABLE}?select=*&order=name.asc`, {
+      const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${SPOTS_TABLE}?select=*&order=name.asc`, {
         headers: {
           'apikey': SUPABASE_KEY,
           'Authorization': `Bearer ${SUPABASE_KEY}`,
@@ -154,19 +179,24 @@ export async function fetchRemoteCities() {
   const sb = getSupabase();
   if (sb) {
     try {
-      const { data, error } = await sb.from(CITIES_TABLE).select('name').order('name');
+      const { data, error } = await withTimeout(
+        sb.from(CITIES_TABLE).select('name').order('name')
+      );
       if (error) throw error;
       if (Array.isArray(data) && data.length > 0) {
         return data.map(r => r.name);
       }
     } catch (e) {
-      console.warn('Supabase JS fetchRemoteCities failed, falling back to REST:', e);
+      console.warn('Supabase JS fetchRemoteCities failed:', e);
+      if (e && /timed out|522|Failed to fetch/i.test(String(e.message || e))) {
+        return null;
+      }
     }
   }
 
   // REST fallback
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${CITIES_TABLE}?select=name&order=name.asc`, {
+    const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${CITIES_TABLE}?select=name&order=name.asc`, {
       headers: {
         'apikey': SUPABASE_KEY,
         'Authorization': `Bearer ${SUPABASE_KEY}`

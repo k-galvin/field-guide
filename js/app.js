@@ -826,7 +826,7 @@ function setupEventListeners() {
   }
 
   // Atlas Destination Type Filter Pills (All Types | Cities | Counties | Areas)
-  const atlasTypePills = document.querySelectorAll('.atlas-type-pill');
+  const atlasTypePills = document.querySelectorAll('#atlas-type-pills .atlas-type-pill');
   if (atlasTypePills && atlasTypePills.length > 0) {
     atlasTypePills.forEach(pill => {
       pill.addEventListener('click', () => {

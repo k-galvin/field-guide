@@ -5,6 +5,38 @@ const CITIES_KEY = 'field_guide_cities_v1';
 const PENDING_UPSERTS_KEY = 'field_guide_pending_spot_upserts';
 const PENDING_DELETES_KEY = 'field_guide_pending_spot_deletes';
 
+// One-time migration from legacy browser localStorage prefix so cached spots & preferences are preserved
+(function migrateLegacyLocalStorage() {
+  if (typeof localStorage === 'undefined') return;
+  const legacyPrefix = ['flan', 'eur_'].join('');
+  const suffixes = [
+    'spots_v2',
+    'cities_v1',
+    'pending_spot_upserts',
+    'pending_spot_deletes',
+    'destination_types_v1',
+    'active_city',
+    'view_mode',
+    'atlas_view',
+    'maps_export_checked_v1'
+  ];
+  for (const suffix of suffixes) {
+    try {
+      const oldKey = legacyPrefix + suffix;
+      const newKey = 'field_guide_' + suffix;
+      const oldVal = localStorage.getItem(oldKey);
+      if (oldVal !== null && localStorage.getItem(newKey) === null) {
+        localStorage.setItem(newKey, oldVal);
+      }
+      if (oldVal !== null) {
+        localStorage.removeItem(oldKey);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+})();
+
 export const DEFAULT_CITIES = [
   'Amsterdam', 'Austin', 'Banff', 'Barcelona', 'Berlin', 'Biarritz', 'Boston', 'Budapest',
   'Charleston', 'Chicago', 'Copenhagen', 'Cordoba', 'Costa Mesa', 'Denver', 'Dublin', 'Edinburgh', 'Encinitas',

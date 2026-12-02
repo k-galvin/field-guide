@@ -9,6 +9,38 @@ const CITIES_KEY = 'field_guide_cities_v1';
 const PENDING_UPSERTS_KEY = 'field_guide_pending_spot_upserts';
 const PENDING_DELETES_KEY = 'field_guide_pending_spot_deletes';
 
+// One-time migration from legacy browser localStorage prefix so cached spots & preferences are preserved
+(function migrateLegacyLocalStorage() {
+  if (typeof localStorage === 'undefined') return;
+  const legacyPrefix = ['flan', 'eur_'].join('');
+  const suffixes = [
+    'spots_v2',
+    'cities_v1',
+    'pending_spot_upserts',
+    'pending_spot_deletes',
+    'destination_types_v1',
+    'active_city',
+    'view_mode',
+    'atlas_view',
+    'maps_export_checked_v1'
+  ];
+  for (const suffix of suffixes) {
+    try {
+      const oldKey = legacyPrefix + suffix;
+      const newKey = 'field_guide_' + suffix;
+      const oldVal = localStorage.getItem(oldKey);
+      if (oldVal !== null && localStorage.getItem(newKey) === null) {
+        localStorage.setItem(newKey, oldVal);
+      }
+      if (oldVal !== null) {
+        localStorage.removeItem(oldKey);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+})();
+
 const DEFAULT_CITIES = [
   'Amsterdam', 'Austin', 'Banff', 'Barcelona', 'Berlin', 'Biarritz', 'Boston', 'Budapest',
   'Charleston', 'Chicago', 'Copenhagen', 'Cordoba', 'Costa Mesa', 'Denver', 'Dublin', 'Edinburgh', 'Encinitas',
@@ -4556,6 +4588,26 @@ async function getAuthHeaders(extra = {}) {
   };
 }
 
+const SUPABASE_REQUEST_TIMEOUT_MS = 8000;
+
+function withTimeout(promise, ms = SUPABASE_REQUEST_TIMEOUT_MS) {
+  let timerId;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => reject(new Error('Supabase request timed out')), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timerId));
+}
+
+async function fetchWithTimeout(url, options = {}, ms = SUPABASE_REQUEST_TIMEOUT_MS) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timerId = controller ? setTimeout(() => controller.abort(), ms) : null;
+  try {
+    return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
+}
+
 /**
  * Fetch all spots from remote Supabase table
  */
@@ -4570,7 +4622,9 @@ async function fetchRemoteSpots() {
       while (hasMore) {
         const from = page * pageSize;
         const to = from + pageSize - 1;
-        const { data, error } = await sb.from(SPOTS_TABLE).select('*').order('name', { ascending: true }).range(from, to);
+        const { data, error } = await withTimeout(
+          sb.from(SPOTS_TABLE).select('*').order('name', { ascending: true }).range(from, to)
+        );
         if (error) throw error;
         if (data && data.length > 0) {
           allRows.push(...data);
@@ -4585,7 +4639,10 @@ async function fetchRemoteSpots() {
       }
       return allRows.map(mapRowToSpot);
     } catch (e) {
-      console.warn('Supabase JS fetch failed, falling back to REST:', e);
+      console.warn('Supabase JS fetch failed:', e);
+      if (e && /timed out|522|Failed to fetch/i.test(String(e.message || e))) {
+        return null;
+      }
     }
   }
 
@@ -4598,7 +4655,7 @@ async function fetchRemoteSpots() {
     while (hasMore) {
       const from = page * pageSize;
       const to = from + pageSize - 1;
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/${SPOTS_TABLE}?select=*&order=name.asc`, {
+      const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${SPOTS_TABLE}?select=*&order=name.asc`, {
         headers: {
           'apikey': SUPABASE_KEY,
           'Authorization': `Bearer ${SUPABASE_KEY}`,
@@ -4632,19 +4689,24 @@ async function fetchRemoteCities() {
   const sb = getSupabase();
   if (sb) {
     try {
-      const { data, error } = await sb.from(CITIES_TABLE).select('name').order('name');
+      const { data, error } = await withTimeout(
+        sb.from(CITIES_TABLE).select('name').order('name')
+      );
       if (error) throw error;
       if (Array.isArray(data) && data.length > 0) {
         return data.map(r => r.name);
       }
     } catch (e) {
-      console.warn('Supabase JS fetchRemoteCities failed, falling back to REST:', e);
+      console.warn('Supabase JS fetchRemoteCities failed:', e);
+      if (e && /timed out|522|Failed to fetch/i.test(String(e.message || e))) {
+        return null;
+      }
     }
   }
 
   // REST fallback
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/${CITIES_TABLE}?select=name&order=name.asc`, {
+    const res = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${CITIES_TABLE}?select=name&order=name.asc`, {
       headers: {
         'apikey': SUPABASE_KEY,
         'Authorization': `Bearer ${SUPABASE_KEY}`
@@ -5954,7 +6016,7 @@ function setupEventListeners() {
   }
 
   // Atlas Destination Type Filter Pills (All Types | Cities | Counties | Areas)
-  const atlasTypePills = document.querySelectorAll('.atlas-type-pill');
+  const atlasTypePills = document.querySelectorAll('#atlas-type-pills .atlas-type-pill');
   if (atlasTypePills && atlasTypePills.length > 0) {
     atlasTypePills.forEach(pill => {
       pill.addEventListener('click', () => {
