@@ -1,12 +1,9 @@
-// Leaflet Map Controller for Flâneur
+// Leaflet Map Controller for Archival Field Guide
 
-import { CATEGORIES, CATEGORY_MAP, escapeHtml } from './storage.js';
-import { generateGoogleMapsPlaceUrl } from './day-loop.js';
+import { CATEGORIES, CATEGORY_MAP, escapeHtml, generateGoogleMapsPlaceUrl } from './storage.js';
 
 let mapInstance = null;
 let markersLayer = null;
-let userLocationMarker = null;
-let loopPolyline = null;
 let onMapClickCallback = null;
 let onSpotSelectCallback = null;
 let onSpotSelectMarkerCallback = null;
@@ -45,7 +42,7 @@ function createMarkerIcon(category, isFavorite, isVisited, isActive = false) {
   const iconHtml = cat.iconSvg ? `<span class="pin-icon">${cat.iconSvg}</span>` : `<span class="pin-glyph">${cat.code || '·'}</span>`;
 
   return L.divIcon({
-    className: `custom-flaneur-marker ${isActive ? 'custom-marker-active' : ''}`,
+    className: `custom-fg-marker ${isActive ? 'custom-marker-active' : ''}`,
     html: `
       <div class="pin-container ${badgeClass} ${activeClass}" data-cat="${category}">
         ${iconHtml}
@@ -226,7 +223,7 @@ export function initMap(elementId, initialCenter = [33.6411, -117.9187], initial
         const prevMarker = markerMap.get(prevSpotId);
         const prevSpot = allSpotsCache.find(s => s.id === prevSpotId);
         if (prevMarker && prevSpot) {
-          prevMarker._flaneurIsActive = false;
+          prevMarker._fgIsActive = false;
           prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
           prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
           prevMarker.closePopup();
@@ -267,7 +264,7 @@ export function setOnSpotUnfocusListener(cb) {
 function handleMarkerSelection(spot) {
   if (!spot) return;
   const currentMarker = markerMap.get(spot.id);
-  if (activeSpotIdCache === spot.id && currentMarker && currentMarker._flaneurIsActive && currentMarker.isPopupOpen()) {
+  if (activeSpotIdCache === spot.id && currentMarker && currentMarker._fgIsActive && currentMarker.isPopupOpen()) {
     return;
   }
 
@@ -277,7 +274,7 @@ function handleMarkerSelection(spot) {
     const prevMarker = markerMap.get(prevSpotId);
     const prevSpot = allSpotsCache.find(s => s.id === prevSpotId);
     if (prevMarker && prevSpot) {
-      prevMarker._flaneurIsActive = false;
+      prevMarker._fgIsActive = false;
       prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
       prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
       if (prevMarker.isPopupOpen()) {
@@ -293,7 +290,7 @@ function handleMarkerSelection(spot) {
   activeSpotIdCache = spot.id;
 
   if (currentMarker) {
-    currentMarker._flaneurIsActive = true;
+    currentMarker._fgIsActive = true;
     currentMarker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', true));
     currentMarker.setZIndexOffset(2500);
     if (!currentMarker.isPopupOpen()) {
@@ -313,7 +310,7 @@ function createSpotPopupElement(spot) {
   const cat = CATEGORY_MAP.get(spot.category) || { label: 'Spot', code: '·' };
   const mapsUrl = generateGoogleMapsPlaceUrl(spot);
   const popupContent = document.createElement('div');
-  popupContent.className = 'flaneur-popup';
+  popupContent.className = 'fg-popup';
   popupContent.innerHTML = `
     ${spot.photoUrl ? `
       <div class="popup-photo-wrap">
@@ -359,11 +356,11 @@ function createSingleMarker(spot, activeSpotId) {
     zIndexOffset: isActive ? 2500 : (spot.favorite ? 50 : 0),
     riseOnHover: true
   });
-  marker._flaneurSpotId = spot.id;
-  marker._flaneurIsActive = isActive;
-  marker._flaneurCategory = spot.category;
-  marker._flaneurFavorite = spot.favorite;
-  marker._flaneurStatus = spot.status;
+  marker._fgSpotId = spot.id;
+  marker._fgIsActive = isActive;
+  marker._fgCategory = spot.category;
+  marker._fgFavorite = spot.favorite;
+  marker._fgStatus = spot.status;
 
   markerMap.set(spot.id, marker);
 
@@ -396,7 +393,7 @@ function createSingleMarker(spot, activeSpotId) {
     if (isClearingMarkers || isProgrammaticFocusing) return;
     if (activeSpotIdCache === spot.id) {
       activeSpotIdCache = null;
-      marker._flaneurIsActive = false;
+      marker._fgIsActive = false;
       marker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', false));
       marker.setZIndexOffset(spot.favorite ? 50 : 0);
       if (onSpotUnfocusCallback) {
@@ -492,16 +489,16 @@ function updateVisibleMarkers() {
       }
     } else {
       // Marker already exists in DOM: update icon and popup if category/favorite/status/active changed
-      const categoryChanged = marker._flaneurCategory !== s.category;
-      const favChanged = marker._flaneurFavorite !== s.favorite;
-      const statusChanged = marker._flaneurStatus !== s.status;
-      const activeChanged = marker._flaneurIsActive !== isActive;
+      const categoryChanged = marker._fgCategory !== s.category;
+      const favChanged = marker._fgFavorite !== s.favorite;
+      const statusChanged = marker._fgStatus !== s.status;
+      const activeChanged = marker._fgIsActive !== isActive;
 
       if (categoryChanged || favChanged || statusChanged || activeChanged) {
-        marker._flaneurIsActive = isActive;
-        marker._flaneurCategory = s.category;
-        marker._flaneurFavorite = s.favorite;
-        marker._flaneurStatus = s.status;
+        marker._fgIsActive = isActive;
+        marker._fgCategory = s.category;
+        marker._fgFavorite = s.favorite;
+        marker._fgStatus = s.status;
         marker.setIcon(createMarkerIcon(s.category, s.favorite, s.status === 'visited', isActive));
         marker.setZIndexOffset(isActive ? 2500 : (s.favorite ? 50 : 0));
         marker.setPopupContent(() => createSpotPopupElement(s));
@@ -551,7 +548,7 @@ export function clearActiveSpot() {
     const prevMarker = markerMap.get(activeSpotIdCache);
     const prevSpot = allSpotsCache.find(s => s.id === activeSpotIdCache);
     if (prevMarker && prevSpot) {
-      prevMarker._flaneurIsActive = false;
+      prevMarker._fgIsActive = false;
       prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
       prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
       prevMarker.closePopup();
@@ -575,7 +572,7 @@ export function focusSpot(spot) {
     const prevMarker = markerMap.get(prevSpotId);
     const prevSpot = allSpotsCache.find(s => s.id === prevSpotId);
     if (prevMarker && prevSpot) {
-      prevMarker._flaneurIsActive = false;
+      prevMarker._fgIsActive = false;
       prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
       prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
       if (prevMarker.isPopupOpen()) {
@@ -600,7 +597,7 @@ export function focusSpot(spot) {
     updateVisibleMarkers();
     const marker = markerMap.get(spot.id);
     if (marker) {
-      marker._flaneurIsActive = true;
+      marker._fgIsActive = true;
       marker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', true));
       marker.setZIndexOffset(2500);
       openMarkerPopupSafely(marker);
@@ -618,7 +615,7 @@ export function focusSpot(spot) {
     updateVisibleMarkers();
     const marker = markerMap.get(spot.id);
     if (marker) {
-      marker._flaneurIsActive = true;
+      marker._fgIsActive = true;
       marker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', true));
       marker.setZIndexOffset(2500);
       openMarkerPopupSafely(marker);
@@ -630,71 +627,6 @@ export function focusSpot(spot) {
     duration: 0.9,
     easeLinearity: 0.3
   });
-}
-
-/**
- * Shows user's live position with a pulsing blue dot
- */
-export function setUserLocation(lat, lng) {
-  if (!mapInstance) return;
-
-  if (userLocationMarker) {
-    userLocationMarker.setLatLng([lat, lng]);
-  } else {
-    const userIcon = L.divIcon({
-      className: 'user-pulse-marker',
-      html: `
-        <div class="user-pulse-outer">
-          <div class="user-pulse-inner"></div>
-        </div>
-      `,
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-
-    userLocationMarker = L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(mapInstance);
-    userLocationMarker.bindTooltip('You are here', { permanent: false, direction: 'top' });
-  }
-
-  mapInstance.setView([lat, lng], 15, { animate: true });
-}
-
-/**
- * Draws or clears the Day Loop walking path polyline
- */
-export function drawLoopPolyline(orderedSpots) {
-  if (!mapInstance) return;
-
-  if (loopPolyline) {
-    mapInstance.removeLayer(loopPolyline);
-    loopPolyline = null;
-  }
-
-  if (!orderedSpots || orderedSpots.length < 2) return;
-
-  const latlngs = orderedSpots.map(s => [s.lat, s.lng]);
-
-  loopPolyline = L.polyline(latlngs, {
-    color: '#0047ab',
-    weight: 2,
-    opacity: 0.9,
-    dashArray: '6, 6',
-    lineCap: 'round',
-    lineJoin: 'round'
-  }).addTo(mapInstance);
-
-  try {
-    mapInstance.fitBounds(loopPolyline.getBounds(), { padding: [60, 60] });
-  } catch (e) {
-    // ignore
-  }
-}
-
-export function clearLoopPolyline() {
-  if (mapInstance && loopPolyline) {
-    mapInstance.removeLayer(loopPolyline);
-    loopPolyline = null;
-  }
 }
 
 export function invalidateMapSize(delay = 0) {

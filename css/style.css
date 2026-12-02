@@ -923,7 +923,7 @@ html, body {
 }
 
 /* Archival Klein Blue Site Markers */
-.custom-flaneur-marker {
+.custom-fg-marker {
   background: transparent;
   border: none;
 }
@@ -957,7 +957,7 @@ html, body {
   z-index: 2500 !important;
 }
 
-.custom-flaneur-marker.custom-marker-active {
+.custom-fg-marker.custom-marker-active {
   z-index: 3500 !important;
 }
 
@@ -1054,7 +1054,7 @@ html, body {
   line-height: 1.4;
 }
 
-.flaneur-popup {
+.fg-popup {
   padding: 0;
   font-family: var(--font-sans);
   overflow: hidden;
@@ -2078,7 +2078,6 @@ html, body {
 
 /* In Read-Only mode, hide modifying UI */
 body.readonly-mode .header-actions #btn-add-spot,
-body.readonly-mode .header-actions #btn-import-kml,
 body.readonly-mode .header-actions #btn-export-backup,
 body.readonly-mode .atlas-add-row,
 body.readonly-mode .atlas-btn-remove,
@@ -2325,111 +2324,6 @@ body.readonly-mode .city-atlas-btn-add {
 
 .advanced-coords-summary:hover {
   color: var(--accent-blue);
-}
-
-/* Dropzone for KML */
-.dropzone {
-  border: 1px dashed var(--border-light);
-  padding: 2.5rem 1.5rem;
-  text-align: center;
-  background: var(--gray);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.dropzone:hover, .dropzone.dragover {
-  border-color: var(--accent-blue);
-  background: var(--white);
-}
-
-.dropzone-title {
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: lowercase;
-}
-
-.dropzone-desc {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  opacity: 0.4;
-  text-transform: uppercase;
-  letter-spacing: 0.15em;
-}
-
-/* Day Loop Panel */
-.loop-stats-bar {
-  display: flex;
-  justify-content: space-around;
-  padding: 1rem;
-  background: var(--gray);
-  border: 1px solid var(--border-light);
-}
-
-.loop-stat-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.loop-stat-value {
-  font-family: var(--font-mono);
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--accent-blue);
-}
-
-.loop-stat-label {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  text-transform: uppercase;
-  opacity: 0.4;
-  letter-spacing: 0.15em;
-}
-
-.loop-timeline {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.loop-step-card {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.75rem 1rem;
-  background: var(--white);
-  border: 1px solid var(--border-light);
-  border-left: 2px solid var(--accent-blue);
-}
-
-.loop-step-number {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent-blue);
-  flex-shrink: 0;
-}
-
-.loop-step-info {
-  flex: 1;
-}
-
-.loop-step-name {
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: lowercase;
-}
-
-.loop-step-meta {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  opacity: 0.4;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 /* Mobile Responsive Layout (matches archival mobile standards) */

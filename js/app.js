@@ -18,6 +18,7 @@ import {
   getCustomDestinationTypes,
   DEFAULT_CITIES,
   escapeHtml,
+  generateGoogleMapsPlaceUrl,
   getPendingSpotUpserts,
   markSpotPendingUpsert,
   clearSpotPendingUpsert,
@@ -31,9 +32,6 @@ import {
   renderMapSpots,
   focusSpot,
   clearActiveSpot,
-  setUserLocation,
-  drawLoopPolyline,
-  clearLoopPolyline,
   setOnSpotSelectListener,
   setOnSpotSelectMarkerListener,
   setOnSpotUnfocusListener,
@@ -41,15 +39,6 @@ import {
   centerCityOnMap,
   KNOWN_CITY_COORDS
 } from './map.js';
-import { parseKML } from './kml-parser.js';
-import {
-  calculateDistanceKm,
-  formatDistanceAndWalk,
-  sequenceDayLoop,
-  calculateLoopStats,
-  generateMultiWaypointUrl,
-  generateGoogleMapsPlaceUrl
-} from './day-loop.js';
 import {
   fetchRemoteSpots,
   upsertRemoteSpot,
@@ -81,14 +70,11 @@ let activeCity = 'Costa Mesa';
 let activeStatus = 'all';
 let activeCategory = 'all';
 let searchQuery = '';
-let userCoords = null; // { lat, lng }
-let isNearMeSorted = false;
-let pendingKmlSpots = [];
 let editingSpotId = null;
 let atlasActiveTab = 'active'; // 'active' (with spots) | 'all'
 let atlasActiveRegion = 'overview'; // 'overview' | 'americas' | 'europe' | 'asia_pacific' | 'all'
 let atlasActiveType = 'all'; // 'all' | 'city' | 'county' | 'area'
-let atlasViewMode = localStorage.getItem('flaneur_atlas_view') || 'compact'; // 'compact' | 'cards'
+let atlasViewMode = localStorage.getItem('field_guide_atlas_view') || 'compact'; // 'compact' | 'cards'
 let atlasSearchQuery = '';
 let isReadOnlyGuide = false;
 
@@ -133,7 +119,6 @@ const searchInput = document.getElementById('search-input');
 const statusTabs = document.querySelectorAll('.status-tab');
 const spotsListContainer = document.getElementById('spots-list-container');
 const spotsCountLabel = document.getElementById('spots-count-label');
-const distanceSortIndicator = document.getElementById('distance-sort-indicator');
 
 // Atlas Controls
 const atlasSearchInput = document.getElementById('atlas-search-input');
@@ -166,7 +151,7 @@ const spotPhotoFileInput = document.getElementById('spot-photo-file');
 const photoPreviewWrap = document.getElementById('photo-preview-wrap');
 const photoPreviewImg = document.getElementById('photo-preview-img');
 const btnRemovePhoto = document.getElementById('btn-remove-photo');
-let currentViewMode = localStorage.getItem('flaneur_view_mode') || 'visual';
+let currentViewMode = localStorage.getItem('field_guide_view_mode') || 'visual';
 
 // Counts
 const countAllEl = document.getElementById('count-all');
@@ -174,9 +159,6 @@ const countWishlistEl = document.getElementById('count-wishlist');
 const countVisitedEl = document.getElementById('count-visited');
 
 // Buttons
-const btnNearMe = document.getElementById('btn-near-me');
-const btnDayLoop = document.getElementById('btn-day-loop');
-const btnImportKml = document.getElementById('btn-import-kml');
 const btnAddSpot = document.getElementById('btn-add-spot');
 const btnDeleteSpot = document.getElementById('btn-delete-spot');
 const btnExportBackup = document.getElementById('btn-export-backup');
@@ -184,8 +166,6 @@ const btnManageCities = document.getElementById('btn-manage-cities');
 
 // Modals & Drawers
 const modalSpot = document.getElementById('modal-spot');
-const modalKml = document.getElementById('modal-kml');
-const modalLoop = document.getElementById('modal-loop');
 const modalCities = document.getElementById('modal-cities');
 const drawerExport = document.getElementById('drawer-export');
 const exportCitySelect = document.getElementById('export-city-select');
@@ -221,25 +201,6 @@ const spotAutocompleteInput = document.getElementById('spot-autocomplete-input')
 const autocompleteDropdown = document.getElementById('autocomplete-dropdown');
 const autocompleteSpinner = document.getElementById('autocomplete-spinner');
 const advancedCoordsDetails = document.getElementById('advanced-coords-details');
-
-// KML Elements
-const kmlDropzone = document.getElementById('kml-dropzone');
-const kmlFileInput = document.getElementById('kml-file-input');
-const kmlTargetCity = document.getElementById('kml-target-city');
-const kmlPreview = document.getElementById('kml-preview');
-const kmlPreviewCount = document.getElementById('kml-preview-count');
-const kmlPreviewList = document.getElementById('kml-preview-list');
-const btnConfirmKmlImport = document.getElementById('btn-confirm-kml-import');
-
-// Loop Elements
-const loopStartSpot = document.getElementById('loop-start-spot');
-const loopMaxStops = document.getElementById('loop-max-stops');
-const loopTotalDist = document.getElementById('loop-total-dist');
-const loopTotalTime = document.getElementById('loop-total-time');
-const loopStopCount = document.getElementById('loop-stop-count');
-const loopTimeline = document.getElementById('loop-timeline');
-const btnDrawLoopMap = document.getElementById('btn-draw-loop-map');
-const btnLaunchNavLoop = document.getElementById('btn-launch-nav-loop');
 
 // Mobile View Toggles
 const appContainer = document.getElementById('app-container');
@@ -339,25 +300,25 @@ function init() {
   saveStoredCities(cities);
 
   // Restore active city preference if available and valid in Field Guide
-  let savedActiveCity = localStorage.getItem('flaneur_active_city');
+  let savedActiveCity = localStorage.getItem('field_guide_active_city');
   // Auto-migrate legacy 'Costa Mesa' selection to 'Orange County'
   if (savedActiveCity && savedActiveCity.toLowerCase() === 'costa mesa') {
     savedActiveCity = 'Orange County';
-    localStorage.setItem('flaneur_active_city', 'Orange County');
+    localStorage.setItem('field_guide_active_city', 'Orange County');
   }
   // Auto-migrate legacy 'French Countryside', 'Avignon', 'Giverny' to specific regions
   if (savedActiveCity && ['french countryside', 'avignon'].includes(savedActiveCity.toLowerCase())) {
     savedActiveCity = 'Provence';
-    localStorage.setItem('flaneur_active_city', 'Provence');
+    localStorage.setItem('field_guide_active_city', 'Provence');
   }
   if (savedActiveCity && savedActiveCity.toLowerCase() === 'giverny') {
     savedActiveCity = 'Normandy';
-    localStorage.setItem('flaneur_active_city', 'Normandy');
+    localStorage.setItem('field_guide_active_city', 'Normandy');
   }
   // Auto-migrate legacy 'Italian Countryside' to 'Tuscany'
   if (savedActiveCity && savedActiveCity.toLowerCase() === 'italian countryside') {
     savedActiveCity = 'Tuscany';
-    localStorage.setItem('flaneur_active_city', 'Tuscany');
+    localStorage.setItem('field_guide_active_city', 'Tuscany');
   }
 
   if (savedActiveCity && (savedActiveCity === 'all' || cities.some(c => c.toLowerCase() === savedActiveCity.toLowerCase()))) {
@@ -669,20 +630,20 @@ async function syncWithSupabase(manual = false) {
       }
     } else if (activeCity.toLowerCase() === 'costa mesa') {
       activeCity = 'Orange County';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (['french countryside', 'avignon'].includes(activeCity.toLowerCase())) {
       activeCity = 'Provence';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (activeCity.toLowerCase() === 'giverny') {
       activeCity = 'Normandy';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (activeCity.toLowerCase() === 'italian countryside') {
       activeCity = 'Tuscany';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (activeCity !== 'all' && !cities.some(c => c.toLowerCase() === activeCity.toLowerCase())) {
       // If activeCity is no longer in Field Guide's cities list, fallback safely to Orange County
       activeCity = cities.find(c => c.toLowerCase() === 'orange county') || cities[0] || 'Orange County';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     }
 
     updateCityTriggerButton();
@@ -773,15 +734,6 @@ function setupEventListeners() {
     });
   });
 
-  // Near Me Toggle
-  btnNearMe.addEventListener('click', handleNearMeToggle);
-
-  // Day Loop Button
-  btnDayLoop.addEventListener('click', openDayLoopModal);
-
-  // Import KML Button
-  btnImportKml.addEventListener('click', () => openModal(modalKml));
-
   // Add Spot Button
   btnAddSpot.addEventListener('click', () => openAddSpotModal());
 
@@ -847,7 +799,7 @@ function setupEventListeners() {
 
     atlasViewCompact.addEventListener('click', () => {
       atlasViewMode = 'compact';
-      localStorage.setItem('flaneur_atlas_view', 'compact');
+      localStorage.setItem('field_guide_atlas_view', 'compact');
       atlasViewCompact.classList.add('active');
       atlasViewCards.classList.remove('active');
       renderCityManagerList();
@@ -855,7 +807,7 @@ function setupEventListeners() {
 
     atlasViewCards.addEventListener('click', () => {
       atlasViewMode = 'cards';
-      localStorage.setItem('flaneur_atlas_view', 'cards');
+      localStorage.setItem('field_guide_atlas_view', 'cards');
       atlasViewCards.classList.add('active');
       atlasViewCompact.classList.remove('active');
       renderCityManagerList();
@@ -987,31 +939,6 @@ function setupEventListeners() {
     }
   });
 
-  // KML Dropzone & File Input
-  kmlDropzone.addEventListener('click', () => kmlFileInput.click());
-  kmlFileInput.addEventListener('change', handleKmlFileSelected);
-  kmlDropzone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    kmlDropzone.classList.add('dragover');
-  });
-  kmlDropzone.addEventListener('dragleave', () => kmlDropzone.classList.remove('dragover'));
-  kmlDropzone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    kmlDropzone.classList.remove('dragover');
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      processKmlFile(e.dataTransfer.files[0]);
-    }
-  });
-  btnConfirmKmlImport.addEventListener('click', handleConfirmKmlImport);
-
-  // Loop Modal changes
-  loopStartSpot.addEventListener('change', updateLoopPreview);
-  loopMaxStops.addEventListener('change', updateLoopPreview);
-  btnDrawLoopMap.addEventListener('click', () => {
-    closeModal(modalLoop);
-    executeDrawLoopOnMap();
-  });
-
   // Add New City in Manager
   document.getElementById('btn-add-new-city').addEventListener('click', handleAddNewCity);
 
@@ -1061,7 +988,7 @@ function setupEventListeners() {
   if (viewModeVisual && viewModeCompact) {
     const setViewMode = (mode) => {
       currentViewMode = mode;
-      localStorage.setItem('flaneur_view_mode', mode);
+      localStorage.setItem('field_guide_view_mode', mode);
       if (mode === 'compact') {
         viewModeCompact.classList.add('active');
         viewModeVisual.classList.remove('active');
@@ -1195,19 +1122,13 @@ function applyFiltersAndRender(resetPagination = true, targetSpotId = null) {
   });
 
   // Deterministic sorting
-  if (userCoords && isNearMeSorted) {
-    filtered.sort((a, b) => a.distanceKm - b.distanceKm);
-    distanceSortIndicator.style.display = 'inline';
-  } else {
-    distanceSortIndicator.style.display = 'none';
-    filtered.sort((a, b) => {
-      // Starred / Priority spots first
-      if (a.favorite && !b.favorite) return -1;
-      if (!a.favorite && b.favorite) return 1;
-      // Then alphabetical by name
-      return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
-    });
-  }
+  filtered.sort((a, b) => {
+    // Starred / Priority spots first
+    if (a.favorite && !b.favorite) return -1;
+    if (!a.favorite && b.favorite) return 1;
+    // Then alphabetical by name
+    return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+  });
 
   currentFilteredSpotsCache = filtered;
 
@@ -1279,16 +1200,13 @@ function renderSpotCards(allSpots, maxVisibleCount = SPOTS_PAGE_SIZE) {
   spotsToRender.forEach((spot, idx) => {
     const cat = CATEGORY_MAP.get(spot.category) || { label: 'spot', code: '·', iconSvg: '' };
     const mapsUrl = generateGoogleMapsPlaceUrl(spot);
-    const distBadge = spot.distanceKm !== undefined
-      ? `<span class="badge badge-distance">${formatDistanceAndWalk(spot.distanceKm)}</span>`
-      : '';
 
     const locationLabel = spot.neighborhood
       ? `${escapeHtml(spot.neighborhood)} · ${escapeHtml(spot.city)}`
       : escapeHtml(spot.city);
 
     // Fingerprint of all visual content to prevent unnecessary re-renders (including category)
-    const fingerprint = `${spot.category || ''}|${spot.photoUrl || ''}|${spot.name}|${spot.notes || ''}|${spot.status}|${spot.favorite ? 1 : 0}|${locationLabel}|${spot.hours || ''}|${distBadge}`;
+    const fingerprint = `${spot.category || ''}|${spot.photoUrl || ''}|${spot.name}|${spot.notes || ''}|${spot.status}|${spot.favorite ? 1 : 0}|${locationLabel}|${spot.hours || ''}`;
 
     let card = existingCards.get(spot.id);
 
@@ -1342,7 +1260,6 @@ function renderSpotCards(allSpots, maxVisibleCount = SPOTS_PAGE_SIZE) {
           <span class="badge badge-status-${spot.status}">
             ${spot.status === 'visited' ? 'visited' : 'wishlist'}
           </span>
-          ${distBadge}
           ${spot.hours ? `<span class="card-hours">· ${escapeHtml(spot.hours)}</span>` : ''}
         </div>
 
@@ -1598,46 +1515,6 @@ function deleteSpot(id) {
 }
 
 /**
- * Handle Near Me (Geolocation)
- */
-function handleNearMeToggle() {
-  if (!navigator.geolocation) {
-    alert('Geolocation is not supported by your browser.');
-    return;
-  }
-
-  if (isNearMeSorted) {
-    // Turn off
-    isNearMeSorted = false;
-    btnNearMe.classList.remove('btn-active');
-    btnNearMe.textContent = 'near me';
-    applyFiltersAndRender();
-    return;
-  }
-
-  btnNearMe.textContent = 'locating...';
-
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      userCoords = {
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude
-      };
-      isNearMeSorted = true;
-      btnNearMe.classList.add('btn-active');
-      btnNearMe.textContent = 'near me · active';
-      setUserLocation(userCoords.lat, userCoords.lng);
-      applyFiltersAndRender();
-    },
-    (err) => {
-      btnNearMe.textContent = 'near me';
-      alert('Could not retrieve your location: ' + err.message);
-    },
-    { enableHighAccuracy: true, timeout: 8000 }
-  );
-}
-
-/**
  * Open Add Spot Modal
  */
 function openAddSpotModal() {
@@ -1820,7 +1697,7 @@ function getCurrentCityBias() {
   if (currentCitySpots.length > 0) {
     return { lat: currentCitySpots[0].lat, lng: currentCitySpots[0].lng };
   }
-  return userCoords || null;
+  return null;
 }
 
 async function handleAutocompleteInput(e) {
@@ -2002,195 +1879,13 @@ async function handleGeocodeSearch() {
 }
 
 /**
- * KML File Processing
- */
-function handleKmlFileSelected(e) {
-  if (e.target.files && e.target.files.length > 0) {
-    processKmlFile(e.target.files[0]);
-  }
-}
-
-function processKmlFile(file) {
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const content = e.target.result;
-      const targetCity = kmlTargetCity.value;
-
-      // Check if file is a JSON backup
-      if (file.name.toLowerCase().endsWith('.json')) {
-        const parsed = JSON.parse(content);
-        if (parsed.spots && Array.isArray(parsed.spots)) {
-          pendingKmlSpots = parsed.spots;
-          if (parsed.cities && Array.isArray(parsed.cities)) {
-            parsed.cities.forEach(c => {
-              if (!cities.some(ci => ci.toLowerCase() === c.toLowerCase())) {
-                cities.push(c);
-              }
-            });
-            saveStoredCities(cities);
-            renderCityDropdowns();
-          }
-          kmlPreview.style.display = 'block';
-          kmlPreviewCount.textContent = `Found ${pendingKmlSpots.length} spots in backup:`;
-          kmlPreviewList.innerHTML = pendingKmlSpots.slice(0, 8).map(s => `<div>• ${escapeHtml(s.name)} (${s.category || 'spot'})</div>`).join('');
-          if (pendingKmlSpots.length > 8) {
-            kmlPreviewList.innerHTML += `<div style="font-style: italic; margin-top: 4px;">...and ${pendingKmlSpots.length - 8} more</div>`;
-          }
-          btnConfirmKmlImport.disabled = false;
-          return;
-        }
-      }
-
-      pendingKmlSpots = parseKML(content, targetCity);
-
-      if (pendingKmlSpots.length === 0) {
-        alert('No placemarks found in this KML file.');
-        return;
-      }
-
-      kmlPreview.style.display = 'block';
-      kmlPreviewCount.textContent = `Found ${pendingKmlSpots.length} spots in file:`;
-      kmlPreviewList.innerHTML = pendingKmlSpots.slice(0, 8).map(s => `<div>• ${escapeHtml(s.name)} (${s.category})</div>`).join('');
-      if (pendingKmlSpots.length > 8) {
-        kmlPreviewList.innerHTML += `<div style="font-style: italic; margin-top: 4px;">...and ${pendingKmlSpots.length - 8} more</div>`;
-      }
-      btnConfirmKmlImport.disabled = false;
-    } catch (err) {
-      alert('Error reading KML file: ' + err.message);
-    }
-  };
-  reader.readAsText(file);
-}
-
-function handleConfirmKmlImport() {
-  if (pendingKmlSpots.length === 0) return;
-
-  const targetCity = kmlTargetCity.value;
-  const count = pendingKmlSpots.length;
-  const toImport = pendingKmlSpots.map(s => ({ ...s, city: targetCity }));
-
-  spots = [...toImport, ...spots];
-  saveStoredSpots(spots);
-
-  // Sync imported spots to Supabase via batch push
-  const importedIds = toImport.map(s => s.id);
-  markSpotPendingUpsert(importedIds);
-  updateSyncStatus('syncing', `uploading ${count}...`);
-  pushSpotsToRemote(toImport).then((ok) => {
-    if (ok) {
-      clearSpotPendingUpsert(importedIds);
-      updatePendingOrSyncedStatus(`synced (${spots.length})`);
-    } else {
-      updateSyncStatus('offline', 'pending sync');
-    }
-  }).catch(err => {
-    console.warn('Batch upload failed:', err);
-    updateSyncStatus('offline', 'pending sync');
-  });
-
-  // Ensure target city is in stored cities list
-  const storedCities = getStoredCities();
-  if (!storedCities.some(c => c.toLowerCase() === targetCity.toLowerCase())) {
-    storedCities.push(targetCity);
-    saveStoredCities(storedCities);
-    cities = storedCities;
-    renderCityDropdowns();
-  }
-
-  // Switch to this city
-  activeCity = targetCity;
-  citySelect.value = targetCity;
-
-  closeModal(modalKml);
-  pendingKmlSpots = [];
-  kmlPreview.style.display = 'none';
-  btnConfirmKmlImport.disabled = true;
-
-  applyFiltersAndRender();
-  alert(`Successfully imported ${count} spots into ${targetCity}! Syncing to Supabase cloud.`);
-}
-
-/**
- * Day Loop Planner
- */
-function openDayLoopModal() {
-  const currentCitySpots = spots.filter(s => s.city.toLowerCase() === activeCity.toLowerCase());
-  if (currentCitySpots.length < 2) {
-    alert(`You need at least 2 spots in ${activeCity} to sequence a day loop.`);
-    return;
-  }
-
-  // Populate start spot dropdown
-  loopStartSpot.innerHTML = currentCitySpots.map(s => `
-    <option value="${s.id}">${escapeHtml(s.name)} (${s.neighborhood || s.category})</option>
-  `).join('');
-
-  updateLoopPreview();
-  openModal(modalLoop);
-}
-
-function updateLoopPreview() {
-  const currentCitySpots = spots.filter(s => s.city.toLowerCase() === activeCity.toLowerCase());
-  const startId = loopStartSpot.value;
-  const maxStops = parseInt(loopMaxStops.value, 10);
-
-  // Take subset of spots around start spot
-  const sequenced = sequenceDayLoop(currentCitySpots, startId).slice(0, maxStops);
-  const stats = calculateLoopStats(sequenced);
-
-  loopTotalDist.textContent = `${stats.totalDistanceKm.toFixed(1)} km`;
-  loopTotalTime.textContent = `${stats.totalMinutes} min`;
-  loopStopCount.textContent = sequenced.length;
-
-  loopTimeline.innerHTML = sequenced.map((spot, idx) => {
-    const cat = CATEGORY_MAP.get(spot.category) || { label: 'Spot', code: '·' };
-    const legInfo = idx < sequenced.length - 1 && stats.legs[idx]
-      ? `<div style="font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-muted); padding: 4px 0 4px 34px;">
-           ↓ ${stats.legs[idx].minutes} min walk (${(stats.legs[idx].distanceKm * 1000).toFixed(0)} m)
-         </div>`
-      : '';
-
-    return `
-      <div class="loop-step-card">
-        <div class="loop-step-number">${idx + 1}</div>
-        <div class="loop-step-info">
-          <div class="loop-step-name">${escapeHtml(spot.name)}</div>
-          <div class="loop-step-meta">${cat.label} · ${escapeHtml(spot.neighborhood || spot.city)} · ${spot.hours || 'Hours flexible'}</div>
-        </div>
-      </div>
-      ${legInfo}
-    `;
-  }).join('');
-
-  // Update navigation button link
-  const navUrl = generateMultiWaypointUrl(sequenced);
-  btnLaunchNavLoop.href = navUrl;
-}
-
-function executeDrawLoopOnMap() {
-  const currentCitySpots = spots.filter(s => s.city.toLowerCase() === activeCity.toLowerCase());
-  const startId = loopStartSpot.value;
-  const maxStops = parseInt(loopMaxStops.value, 10);
-  const sequenced = sequenceDayLoop(currentCitySpots, startId).slice(0, maxStops);
-
-  drawLoopPolyline(sequenced);
-
-  // Switch to map view on mobile if needed
-  if (window.innerWidth <= 820) {
-    mobileToggleMap.click();
-  }
-}
-
-/**
  * City Management & City Atlas (Concept 2: Typographic Cards Grid)
  */
 function setActiveCity(cityName) {
   activeCity = cityName;
-  localStorage.setItem('flaneur_active_city', cityName);
+  localStorage.setItem('field_guide_active_city', cityName);
   if (citySelect) citySelect.value = cityName;
   updateCityTriggerButton();
-  clearLoopPolyline();
   centerCityOnMap(activeCity, spots);
   applyFiltersAndRender();
 }
@@ -2232,13 +1927,6 @@ function renderCityDropdowns() {
 
   // Spot modal destination select
   spotCitySelect.innerHTML = cities.map(c => {
-    const meta = getCityMeta(c);
-    const typeNote = meta.type !== 'city' ? ` (${meta.typeLabel})` : '';
-    return `<option value="${c}">${c}${typeNote}</option>`;
-  }).join('');
-
-  // KML target destination select
-  kmlTargetCity.innerHTML = cities.map(c => {
     const meta = getCityMeta(c);
     const typeNote = meta.type !== 'city' ? ` (${meta.typeLabel})` : '';
     return `<option value="${c}">${c}${typeNote}</option>`;
@@ -2889,7 +2577,7 @@ function initAuthControls() {
 /**
  * Export to Google Maps Drawer (Quick-Save Checklist + Backup JSON)
  */
-const EXPORT_CHECKED_STORAGE_KEY = 'flaneur_maps_export_checked_v1';
+const EXPORT_CHECKED_STORAGE_KEY = 'field_guide_maps_export_checked_v1';
 let exportDrawerCity = 'all';
 let exportDrawerStatus = 'wishlist';
 

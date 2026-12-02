@@ -3,8 +3,6 @@ import fs from 'node:fs';
 const files = [
   'js/storage.js',
   'js/sample-data.js',
-  'js/day-loop.js',
-  'js/kml-parser.js',
   'js/map.js',
   'js/supabase.js',
   'js/photon.js',

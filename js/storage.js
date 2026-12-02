@@ -1,9 +1,9 @@
 // Storage management for Archival Field Guide
 
-const STORAGE_KEY = 'flaneur_spots_v2';
-const CITIES_KEY = 'flaneur_cities_v1';
-const PENDING_UPSERTS_KEY = 'flaneur_pending_spot_upserts';
-const PENDING_DELETES_KEY = 'flaneur_pending_spot_deletes';
+const STORAGE_KEY = 'field_guide_spots_v2';
+const CITIES_KEY = 'field_guide_cities_v1';
+const PENDING_UPSERTS_KEY = 'field_guide_pending_spot_upserts';
+const PENDING_DELETES_KEY = 'field_guide_pending_spot_deletes';
 
 export const DEFAULT_CITIES = [
   'Amsterdam', 'Austin', 'Banff', 'Barcelona', 'Berlin', 'Biarritz', 'Boston', 'Budapest',
@@ -195,7 +195,7 @@ export const DESTINATION_TYPE_LABELS = {
   area: 'Area'
 };
 
-const DESTINATION_TYPES_KEY = 'flaneur_destination_types_v1';
+const DESTINATION_TYPES_KEY = 'field_guide_destination_types_v1';
 
 export function getCustomDestinationTypes() {
   try {
@@ -687,4 +687,38 @@ export function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+/**
+ * Generates a Google Maps Place Search URL using spot name + location so Google Maps
+ * opens the live business listing (hours, reviews, photos, Save button, and directions)
+ * instead of a raw coordinate pin.
+ */
+export function generateGoogleMapsPlaceUrl(spot) {
+  if (!spot) return '#';
+
+  const parts = [];
+  const addPart = (val) => {
+    const trimmed = typeof val === 'string' ? val.trim() : '';
+    if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
+    if (parts.some(p => p.toLowerCase().includes(lower))) return;
+    parts.push(trimmed);
+  };
+
+  addPart(spot.name);
+  addPart(spot.neighborhood);
+  if (spot.city && spot.city.toLowerCase() !== 'all') {
+    addPart(spot.city);
+  }
+
+  if (parts.length > 0) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(', '))}`;
+  }
+
+  if (typeof spot.lat === 'number' && typeof spot.lng === 'number') {
+    return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+  }
+
+  return '#';
 }

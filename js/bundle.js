@@ -4,10 +4,10 @@
 // --- js/storage.js ---
 // Storage management for Archival Field Guide
 
-const STORAGE_KEY = 'flaneur_spots_v2';
-const CITIES_KEY = 'flaneur_cities_v1';
-const PENDING_UPSERTS_KEY = 'flaneur_pending_spot_upserts';
-const PENDING_DELETES_KEY = 'flaneur_pending_spot_deletes';
+const STORAGE_KEY = 'field_guide_spots_v2';
+const CITIES_KEY = 'field_guide_cities_v1';
+const PENDING_UPSERTS_KEY = 'field_guide_pending_spot_upserts';
+const PENDING_DELETES_KEY = 'field_guide_pending_spot_deletes';
 
 const DEFAULT_CITIES = [
   'Amsterdam', 'Austin', 'Banff', 'Barcelona', 'Berlin', 'Biarritz', 'Boston', 'Budapest',
@@ -199,7 +199,7 @@ const DESTINATION_TYPE_LABELS = {
   area: 'Area'
 };
 
-const DESTINATION_TYPES_KEY = 'flaneur_destination_types_v1';
+const DESTINATION_TYPES_KEY = 'field_guide_destination_types_v1';
 
 function getCustomDestinationTypes() {
   try {
@@ -691,6 +691,40 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
+}
+
+/**
+ * Generates a Google Maps Place Search URL using spot name + location so Google Maps
+ * opens the live business listing (hours, reviews, photos, Save button, and directions)
+ * instead of a raw coordinate pin.
+ */
+function generateGoogleMapsPlaceUrl(spot) {
+  if (!spot) return '#';
+
+  const parts = [];
+  const addPart = (val) => {
+    const trimmed = typeof val === 'string' ? val.trim() : '';
+    if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
+    if (parts.some(p => p.toLowerCase().includes(lower))) return;
+    parts.push(trimmed);
+  };
+
+  addPart(spot.name);
+  addPart(spot.neighborhood);
+  if (spot.city && spot.city.toLowerCase() !== 'all') {
+    addPart(spot.city);
+  }
+
+  if (parts.length > 0) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(', '))}`;
+  }
+
+  if (typeof spot.lat === 'number' && typeof spot.lng === 'number') {
+    return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+  }
+
+  return '#';
 }
 
 
@@ -3795,308 +3829,13 @@ const SAMPLE_SPOTS = [
 ];
 
 
-// --- js/day-loop.js ---
-// Day Loop & Walking Distance Utilities (Pure client-side math, zero APIs)
-
-// Earth's radius in kilometers
-const R = 6371;
-
-/**
- * Calculates Haversine distance between two [lat, lng] points in kilometers
- */
-function calculateDistanceKm(lat1, lon1, lat2, lon2) {
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c;
-}
-
-/**
- * Estimates walking time in minutes based on average 4.8 km/h (12.5 min per km)
- */
-function estimateWalkMinutes(distanceKm) {
-  return Math.round(distanceKm * 12.5);
-}
-
-/**
- * Formats distance in readable string (e.g., "450 m · 6 min walk" or "2.3 km · 28 min walk")
- */
-function formatDistanceAndWalk(distanceKm) {
-  if (distanceKm < 1) {
-    const meters = Math.round(distanceKm * 1000);
-    const mins = Math.max(1, estimateWalkMinutes(distanceKm));
-    return `${meters} m · ${mins} min walk`;
-  } else {
-    const km = distanceKm.toFixed(1);
-    const mins = estimateWalkMinutes(distanceKm);
-    return `${km} km · ${mins} min walk`;
-  }
-}
-
-/**
- * Generates an optimized sequence of spots (Nearest Neighbor TSP heuristic)
- */
-function sequenceDayLoop(spots, startSpotId = null) {
-  if (!spots || spots.length <= 1) return spots || [];
-
-  const unvisited = [...spots];
-  const ordered = [];
-
-  // Determine starting spot
-  let currentIndex = 0;
-  if (startSpotId) {
-    const foundIdx = unvisited.findIndex(s => s.id === startSpotId);
-    if (foundIdx !== -1) currentIndex = foundIdx;
-  }
-
-  let current = unvisited.splice(currentIndex, 1)[0];
-  ordered.push(current);
-
-  while (unvisited.length > 0) {
-    let nearestIdx = 0;
-    let shortestDist = Infinity;
-
-    for (let i = 0; i < unvisited.length; i++) {
-      const dist = calculateDistanceKm(current.lat, current.lng, unvisited[i].lat, unvisited[i].lng);
-      if (dist < shortestDist) {
-        shortestDist = dist;
-        nearestIdx = i;
-      }
-    }
-
-    current = unvisited.splice(nearestIdx, 1)[0];
-    ordered.push(current);
-  }
-
-  return ordered;
-}
-
-/**
- * Calculates total loop walk distance and time
- */
-function calculateLoopStats(orderedSpots) {
-  if (!orderedSpots || orderedSpots.length < 2) {
-    return { totalDistanceKm: 0, totalMinutes: 0, legs: [] };
-  }
-
-  let totalDist = 0;
-  const legs = [];
-
-  for (let i = 0; i < orderedSpots.length - 1; i++) {
-    const from = orderedSpots[i];
-    const to = orderedSpots[i + 1];
-    const legDist = calculateDistanceKm(from.lat, from.lng, to.lat, to.lng);
-    totalDist += legDist;
-    legs.push({
-      fromName: from.name,
-      toName: to.name,
-      distanceKm: legDist,
-      minutes: Math.max(1, estimateWalkMinutes(legDist))
-    });
-  }
-
-  return {
-    totalDistanceKm: totalDist,
-    totalMinutes: estimateWalkMinutes(totalDist),
-    legs
-  };
-}
-
-/**
- * Generates universal multi-waypoint walking route link for phone navigation
- */
-function generateMultiWaypointUrl(orderedSpots, preferApple = false) {
-  if (!orderedSpots || orderedSpots.length === 0) return '#';
-
-  if (orderedSpots.length === 1) {
-    return generateSingleNavigationUrl(orderedSpots[0].lat, orderedSpots[0].lng, preferApple);
-  }
-
-  const start = orderedSpots[0];
-  const end = orderedSpots[orderedSpots.length - 1];
-  const waypoints = orderedSpots.slice(1, orderedSpots.length - 1);
-
-  if (preferApple) {
-    // Apple Maps route (start to end)
-    return `https://maps.apple.com/?saddr=${start.lat},${start.lng}&daddr=${end.lat},${end.lng}&dirflg=w`;
-  } else {
-    // Google Maps multi-waypoint walking directions URL
-    let url = `https://www.google.com/maps/dir/?api=1&origin=${start.lat},${start.lng}&destination=${end.lat},${end.lng}&travelmode=walking`;
-    if (waypoints.length > 0) {
-      const waypointsParam = waypoints.map(w => `${w.lat},${w.lng}`).join('|');
-      url += `&waypoints=${encodeURIComponent(waypointsParam)}`;
-    }
-    return url;
-  }
-}
-
-/**
- * Generates a Google Maps Place Search URL using spot name + location so Google Maps
- * opens the live business listing (hours, reviews, photos, Save button, and directions)
- * instead of a raw coordinate pin.
- */
-function generateGoogleMapsPlaceUrl(spot) {
-  if (!spot) return '#';
-
-  const parts = [];
-  const addPart = (val) => {
-    const trimmed = typeof val === 'string' ? val.trim() : '';
-    if (!trimmed) return;
-    const lower = trimmed.toLowerCase();
-    if (parts.some(p => p.toLowerCase().includes(lower))) return;
-    parts.push(trimmed);
-  };
-
-  addPart(spot.name);
-  addPart(spot.neighborhood);
-  if (spot.city && spot.city.toLowerCase() !== 'all') {
-    addPart(spot.city);
-  }
-
-  if (parts.length > 0) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(parts.join(', '))}`;
-  }
-
-  if (typeof spot.lat === 'number' && typeof spot.lng === 'number') {
-    return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
-  }
-
-  return '#';
-}
-
-/**
- * Generates single-spot navigation link
- */
-function generateSingleNavigationUrl(lat, lng, preferApple = false) {
-  if (preferApple) {
-    return `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=w`;
-  }
-  return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking`;
-}
-
-
-// --- js/kml-parser.js ---
-// Parser for Google MyMaps KML files
-
-function parseKML(kmlText, targetCity = '') {
-  const parser = new DOMParser();
-  const xmlDoc = parser.parseFromString(kmlText, 'text/xml');
-  
-  // Check for parse errors
-  const parseError = xmlDoc.querySelector('parsererror');
-  if (parseError) {
-    throw new Error('Invalid KML format: ' + parseError.textContent);
-  }
-
-  const placemarks = xmlDoc.querySelectorAll('Placemark');
-  const extractedSpots = [];
-
-  placemarks.forEach((pm, idx) => {
-    const nameEl = pm.querySelector('name');
-    const name = nameEl ? nameEl.textContent.trim() : `Imported Spot #${idx + 1}`;
-
-    const descEl = pm.querySelector('description');
-    let rawDesc = descEl ? descEl.textContent.trim() : '';
-
-    // Extract photo URL if present in HTML description or extended data
-    let photoUrl = '';
-    const imgMatch = rawDesc.match(/<img[^>]+src=["']([^"']+)["']/i);
-    if (imgMatch) {
-      photoUrl = imgMatch[1];
-    } else {
-      const mediaEl = pm.querySelector('Data[name="gx_media_links"] value') ||
-                      pm.querySelector('SimpleData[name="photo"]') ||
-                      pm.querySelector('SimpleData[name="gx_media_links"]');
-      if (mediaEl && mediaEl.textContent.trim().startsWith('http')) {
-        photoUrl = mediaEl.textContent.trim();
-      }
-    }
-
-    // Strip HTML tags from description if present
-    const cleanDesc = rawDesc.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-
-    // Coordinates: lon,lat,alt
-    const coordEl = pm.querySelector('Point > coordinates') || pm.querySelector('coordinates');
-    if (!coordEl) return;
-
-    const coordParts = coordEl.textContent.trim().split(/[\s,]+/);
-    if (coordParts.length < 2) return;
-
-    const lng = parseFloat(coordParts[0]);
-    const lat = parseFloat(coordParts[1]);
-
-    if (isNaN(lat) || isNaN(lng)) return;
-
-    // Detect category from name or description keywords
-    const lowerText = (name + ' ' + cleanDesc).toLowerCase();
-    let category = 'other';
-
-    if (/matcha|coffee|cafe|espresso|roaster|tea/.test(lowerText)) {
-      category = 'matcha_coffee';
-    } else if (/ceramic|pottery|clay|craft|atelier|vessel/.test(lowerText)) {
-      category = 'ceramics_craft';
-    } else if (/bakery|pastry|croissant|bread|boulangerie|cake|patisserie/.test(lowerText)) {
-      category = 'pastry_bakery';
-    } else if (/museum|gallery|exhibition|art|sculpture|palais|bourse|foundation|fondation/.test(lowerText)) {
-      category = 'museums_art';
-    } else if (/concert|venue|music|orchestra|jazz|live|gig|ballroom|auditorium|listening/.test(lowerText)) {
-      category = 'concerts_music';
-    } else if (/vintage|shop|boutique|clothing|apparel|store|goods|market|flea/.test(lowerText)) {
-      category = 'shops_retail';
-    } else if (/cinema|film|theatre|theater|repertory|movie|screening|cinémathèque|cinematheque/.test(lowerText)) {
-      category = 'theater_cinema';
-    } else if (/book|bookstore|library|monograph|zines|press|livraria|libreria/.test(lowerText)) {
-      category = 'books';
-    } else if (/hotel|hostel|inn\b|ryokan|guesthouse|residence|lodging|suites\b/.test(lowerText)) {
-      category = 'hotels_stays';
-    } else if (/cocktail|cocktails|speakeasy|listening bar|pub\b|tavern|taproom|saloon|bar\b/.test(lowerText)) {
-      category = 'cocktails_nightlife';
-    } else if (/wine bar|natural wine|vins\b|enoteca|bodega/.test(lowerText)) {
-      category = 'wine_small_plates';
-    } else if (/brunch|lunch|sandwich|deli\b|bagel|bagels|diner|restaurant|bistro|dining|dinner|ramen|trattoria|izakaya|tacos?|pizza|sushi|pasta/.test(lowerText)) {
-      category = 'food_dining';
-    } else if (/park|garden|botanical|square|walk|trail|forest|nature|jardin/.test(lowerText)) {
-      category = 'parks_nature';
-    } else if (/surf|beach|wave|pilates|yoga|movement/.test(lowerText)) {
-      category = 'surf_movement';
-    }
-
-    extractedSpots.push({
-      id: 'kml-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6),
-      name: name,
-      city: targetCity || 'Imported Trip',
-      neighborhood: '',
-      category: category,
-      status: 'wishlist',
-      favorite: false,
-      lat: lat,
-      lng: lng,
-      daysOpen: '',
-      hours: '',
-      notes: cleanDesc,
-      visitDate: '',
-      photoUrl: photoUrl
-    });
-  });
-
-  return extractedSpots;
-}
-
-
 // --- js/map.js ---
-// Leaflet Map Controller for Flâneur
-
+// Leaflet Map Controller for Archival Field Guide
 
 
 
 let mapInstance = null;
 let markersLayer = null;
-let userLocationMarker = null;
-let loopPolyline = null;
 let onMapClickCallback = null;
 let onSpotSelectCallback = null;
 let onSpotSelectMarkerCallback = null;
@@ -4135,7 +3874,7 @@ function createMarkerIcon(category, isFavorite, isVisited, isActive = false) {
   const iconHtml = cat.iconSvg ? `<span class="pin-icon">${cat.iconSvg}</span>` : `<span class="pin-glyph">${cat.code || '·'}</span>`;
 
   return L.divIcon({
-    className: `custom-flaneur-marker ${isActive ? 'custom-marker-active' : ''}`,
+    className: `custom-fg-marker ${isActive ? 'custom-marker-active' : ''}`,
     html: `
       <div class="pin-container ${badgeClass} ${activeClass}" data-cat="${category}">
         ${iconHtml}
@@ -4316,7 +4055,7 @@ function initMap(elementId, initialCenter = [33.6411, -117.9187], initialZoom = 
         const prevMarker = markerMap.get(prevSpotId);
         const prevSpot = allSpotsCache.find(s => s.id === prevSpotId);
         if (prevMarker && prevSpot) {
-          prevMarker._flaneurIsActive = false;
+          prevMarker._fgIsActive = false;
           prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
           prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
           prevMarker.closePopup();
@@ -4357,7 +4096,7 @@ function setOnSpotUnfocusListener(cb) {
 function handleMarkerSelection(spot) {
   if (!spot) return;
   const currentMarker = markerMap.get(spot.id);
-  if (activeSpotIdCache === spot.id && currentMarker && currentMarker._flaneurIsActive && currentMarker.isPopupOpen()) {
+  if (activeSpotIdCache === spot.id && currentMarker && currentMarker._fgIsActive && currentMarker.isPopupOpen()) {
     return;
   }
 
@@ -4367,7 +4106,7 @@ function handleMarkerSelection(spot) {
     const prevMarker = markerMap.get(prevSpotId);
     const prevSpot = allSpotsCache.find(s => s.id === prevSpotId);
     if (prevMarker && prevSpot) {
-      prevMarker._flaneurIsActive = false;
+      prevMarker._fgIsActive = false;
       prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
       prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
       if (prevMarker.isPopupOpen()) {
@@ -4383,7 +4122,7 @@ function handleMarkerSelection(spot) {
   activeSpotIdCache = spot.id;
 
   if (currentMarker) {
-    currentMarker._flaneurIsActive = true;
+    currentMarker._fgIsActive = true;
     currentMarker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', true));
     currentMarker.setZIndexOffset(2500);
     if (!currentMarker.isPopupOpen()) {
@@ -4403,7 +4142,7 @@ function createSpotPopupElement(spot) {
   const cat = CATEGORY_MAP.get(spot.category) || { label: 'Spot', code: '·' };
   const mapsUrl = generateGoogleMapsPlaceUrl(spot);
   const popupContent = document.createElement('div');
-  popupContent.className = 'flaneur-popup';
+  popupContent.className = 'fg-popup';
   popupContent.innerHTML = `
     ${spot.photoUrl ? `
       <div class="popup-photo-wrap">
@@ -4449,11 +4188,11 @@ function createSingleMarker(spot, activeSpotId) {
     zIndexOffset: isActive ? 2500 : (spot.favorite ? 50 : 0),
     riseOnHover: true
   });
-  marker._flaneurSpotId = spot.id;
-  marker._flaneurIsActive = isActive;
-  marker._flaneurCategory = spot.category;
-  marker._flaneurFavorite = spot.favorite;
-  marker._flaneurStatus = spot.status;
+  marker._fgSpotId = spot.id;
+  marker._fgIsActive = isActive;
+  marker._fgCategory = spot.category;
+  marker._fgFavorite = spot.favorite;
+  marker._fgStatus = spot.status;
 
   markerMap.set(spot.id, marker);
 
@@ -4486,7 +4225,7 @@ function createSingleMarker(spot, activeSpotId) {
     if (isClearingMarkers || isProgrammaticFocusing) return;
     if (activeSpotIdCache === spot.id) {
       activeSpotIdCache = null;
-      marker._flaneurIsActive = false;
+      marker._fgIsActive = false;
       marker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', false));
       marker.setZIndexOffset(spot.favorite ? 50 : 0);
       if (onSpotUnfocusCallback) {
@@ -4582,16 +4321,16 @@ function updateVisibleMarkers() {
       }
     } else {
       // Marker already exists in DOM: update icon and popup if category/favorite/status/active changed
-      const categoryChanged = marker._flaneurCategory !== s.category;
-      const favChanged = marker._flaneurFavorite !== s.favorite;
-      const statusChanged = marker._flaneurStatus !== s.status;
-      const activeChanged = marker._flaneurIsActive !== isActive;
+      const categoryChanged = marker._fgCategory !== s.category;
+      const favChanged = marker._fgFavorite !== s.favorite;
+      const statusChanged = marker._fgStatus !== s.status;
+      const activeChanged = marker._fgIsActive !== isActive;
 
       if (categoryChanged || favChanged || statusChanged || activeChanged) {
-        marker._flaneurIsActive = isActive;
-        marker._flaneurCategory = s.category;
-        marker._flaneurFavorite = s.favorite;
-        marker._flaneurStatus = s.status;
+        marker._fgIsActive = isActive;
+        marker._fgCategory = s.category;
+        marker._fgFavorite = s.favorite;
+        marker._fgStatus = s.status;
         marker.setIcon(createMarkerIcon(s.category, s.favorite, s.status === 'visited', isActive));
         marker.setZIndexOffset(isActive ? 2500 : (s.favorite ? 50 : 0));
         marker.setPopupContent(() => createSpotPopupElement(s));
@@ -4641,7 +4380,7 @@ function clearActiveSpot() {
     const prevMarker = markerMap.get(activeSpotIdCache);
     const prevSpot = allSpotsCache.find(s => s.id === activeSpotIdCache);
     if (prevMarker && prevSpot) {
-      prevMarker._flaneurIsActive = false;
+      prevMarker._fgIsActive = false;
       prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
       prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
       prevMarker.closePopup();
@@ -4665,7 +4404,7 @@ function focusSpot(spot) {
     const prevMarker = markerMap.get(prevSpotId);
     const prevSpot = allSpotsCache.find(s => s.id === prevSpotId);
     if (prevMarker && prevSpot) {
-      prevMarker._flaneurIsActive = false;
+      prevMarker._fgIsActive = false;
       prevMarker.setIcon(createMarkerIcon(prevSpot.category, prevSpot.favorite, prevSpot.status === 'visited', false));
       prevMarker.setZIndexOffset(prevSpot.favorite ? 50 : 0);
       if (prevMarker.isPopupOpen()) {
@@ -4690,7 +4429,7 @@ function focusSpot(spot) {
     updateVisibleMarkers();
     const marker = markerMap.get(spot.id);
     if (marker) {
-      marker._flaneurIsActive = true;
+      marker._fgIsActive = true;
       marker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', true));
       marker.setZIndexOffset(2500);
       openMarkerPopupSafely(marker);
@@ -4708,7 +4447,7 @@ function focusSpot(spot) {
     updateVisibleMarkers();
     const marker = markerMap.get(spot.id);
     if (marker) {
-      marker._flaneurIsActive = true;
+      marker._fgIsActive = true;
       marker.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', true));
       marker.setZIndexOffset(2500);
       openMarkerPopupSafely(marker);
@@ -4720,71 +4459,6 @@ function focusSpot(spot) {
     duration: 0.9,
     easeLinearity: 0.3
   });
-}
-
-/**
- * Shows user's live position with a pulsing blue dot
- */
-function setUserLocation(lat, lng) {
-  if (!mapInstance) return;
-
-  if (userLocationMarker) {
-    userLocationMarker.setLatLng([lat, lng]);
-  } else {
-    const userIcon = L.divIcon({
-      className: 'user-pulse-marker',
-      html: `
-        <div class="user-pulse-outer">
-          <div class="user-pulse-inner"></div>
-        </div>
-      `,
-      iconSize: [24, 24],
-      iconAnchor: [12, 12]
-    });
-
-    userLocationMarker = L.marker([lat, lng], { icon: userIcon, zIndexOffset: 1000 }).addTo(mapInstance);
-    userLocationMarker.bindTooltip('You are here', { permanent: false, direction: 'top' });
-  }
-
-  mapInstance.setView([lat, lng], 15, { animate: true });
-}
-
-/**
- * Draws or clears the Day Loop walking path polyline
- */
-function drawLoopPolyline(orderedSpots) {
-  if (!mapInstance) return;
-
-  if (loopPolyline) {
-    mapInstance.removeLayer(loopPolyline);
-    loopPolyline = null;
-  }
-
-  if (!orderedSpots || orderedSpots.length < 2) return;
-
-  const latlngs = orderedSpots.map(s => [s.lat, s.lng]);
-
-  loopPolyline = L.polyline(latlngs, {
-    color: '#0047ab',
-    weight: 2,
-    opacity: 0.9,
-    dashArray: '6, 6',
-    lineCap: 'round',
-    lineJoin: 'round'
-  }).addTo(mapInstance);
-
-  try {
-    mapInstance.fitBounds(loopPolyline.getBounds(), { padding: [60, 60] });
-  } catch (e) {
-    // ignore
-  }
-}
-
-function clearLoopPolyline() {
-  if (mapInstance && loopPolyline) {
-    mapInstance.removeLayer(loopPolyline);
-    loopPolyline = null;
-  }
 }
 
 function invalidateMapSize(delay = 0) {
@@ -5517,8 +5191,6 @@ function parseGoogleMapsUrl(input = '') {
 
 
 
-
-
 // Application State
 let spots = [];
 let cities = [];
@@ -5526,14 +5198,11 @@ let activeCity = 'Costa Mesa';
 let activeStatus = 'all';
 let activeCategory = 'all';
 let searchQuery = '';
-let userCoords = null; // { lat, lng }
-let isNearMeSorted = false;
-let pendingKmlSpots = [];
 let editingSpotId = null;
 let atlasActiveTab = 'active'; // 'active' (with spots) | 'all'
 let atlasActiveRegion = 'overview'; // 'overview' | 'americas' | 'europe' | 'asia_pacific' | 'all'
 let atlasActiveType = 'all'; // 'all' | 'city' | 'county' | 'area'
-let atlasViewMode = localStorage.getItem('flaneur_atlas_view') || 'compact'; // 'compact' | 'cards'
+let atlasViewMode = localStorage.getItem('field_guide_atlas_view') || 'compact'; // 'compact' | 'cards'
 let atlasSearchQuery = '';
 let isReadOnlyGuide = false;
 
@@ -5578,7 +5247,6 @@ const searchInput = document.getElementById('search-input');
 const statusTabs = document.querySelectorAll('.status-tab');
 const spotsListContainer = document.getElementById('spots-list-container');
 const spotsCountLabel = document.getElementById('spots-count-label');
-const distanceSortIndicator = document.getElementById('distance-sort-indicator');
 
 // Atlas Controls
 const atlasSearchInput = document.getElementById('atlas-search-input');
@@ -5611,7 +5279,7 @@ const spotPhotoFileInput = document.getElementById('spot-photo-file');
 const photoPreviewWrap = document.getElementById('photo-preview-wrap');
 const photoPreviewImg = document.getElementById('photo-preview-img');
 const btnRemovePhoto = document.getElementById('btn-remove-photo');
-let currentViewMode = localStorage.getItem('flaneur_view_mode') || 'visual';
+let currentViewMode = localStorage.getItem('field_guide_view_mode') || 'visual';
 
 // Counts
 const countAllEl = document.getElementById('count-all');
@@ -5619,9 +5287,6 @@ const countWishlistEl = document.getElementById('count-wishlist');
 const countVisitedEl = document.getElementById('count-visited');
 
 // Buttons
-const btnNearMe = document.getElementById('btn-near-me');
-const btnDayLoop = document.getElementById('btn-day-loop');
-const btnImportKml = document.getElementById('btn-import-kml');
 const btnAddSpot = document.getElementById('btn-add-spot');
 const btnDeleteSpot = document.getElementById('btn-delete-spot');
 const btnExportBackup = document.getElementById('btn-export-backup');
@@ -5629,8 +5294,6 @@ const btnManageCities = document.getElementById('btn-manage-cities');
 
 // Modals & Drawers
 const modalSpot = document.getElementById('modal-spot');
-const modalKml = document.getElementById('modal-kml');
-const modalLoop = document.getElementById('modal-loop');
 const modalCities = document.getElementById('modal-cities');
 const drawerExport = document.getElementById('drawer-export');
 const exportCitySelect = document.getElementById('export-city-select');
@@ -5666,25 +5329,6 @@ const spotAutocompleteInput = document.getElementById('spot-autocomplete-input')
 const autocompleteDropdown = document.getElementById('autocomplete-dropdown');
 const autocompleteSpinner = document.getElementById('autocomplete-spinner');
 const advancedCoordsDetails = document.getElementById('advanced-coords-details');
-
-// KML Elements
-const kmlDropzone = document.getElementById('kml-dropzone');
-const kmlFileInput = document.getElementById('kml-file-input');
-const kmlTargetCity = document.getElementById('kml-target-city');
-const kmlPreview = document.getElementById('kml-preview');
-const kmlPreviewCount = document.getElementById('kml-preview-count');
-const kmlPreviewList = document.getElementById('kml-preview-list');
-const btnConfirmKmlImport = document.getElementById('btn-confirm-kml-import');
-
-// Loop Elements
-const loopStartSpot = document.getElementById('loop-start-spot');
-const loopMaxStops = document.getElementById('loop-max-stops');
-const loopTotalDist = document.getElementById('loop-total-dist');
-const loopTotalTime = document.getElementById('loop-total-time');
-const loopStopCount = document.getElementById('loop-stop-count');
-const loopTimeline = document.getElementById('loop-timeline');
-const btnDrawLoopMap = document.getElementById('btn-draw-loop-map');
-const btnLaunchNavLoop = document.getElementById('btn-launch-nav-loop');
 
 // Mobile View Toggles
 const appContainer = document.getElementById('app-container');
@@ -5784,25 +5428,25 @@ function init() {
   saveStoredCities(cities);
 
   // Restore active city preference if available and valid in Field Guide
-  let savedActiveCity = localStorage.getItem('flaneur_active_city');
+  let savedActiveCity = localStorage.getItem('field_guide_active_city');
   // Auto-migrate legacy 'Costa Mesa' selection to 'Orange County'
   if (savedActiveCity && savedActiveCity.toLowerCase() === 'costa mesa') {
     savedActiveCity = 'Orange County';
-    localStorage.setItem('flaneur_active_city', 'Orange County');
+    localStorage.setItem('field_guide_active_city', 'Orange County');
   }
   // Auto-migrate legacy 'French Countryside', 'Avignon', 'Giverny' to specific regions
   if (savedActiveCity && ['french countryside', 'avignon'].includes(savedActiveCity.toLowerCase())) {
     savedActiveCity = 'Provence';
-    localStorage.setItem('flaneur_active_city', 'Provence');
+    localStorage.setItem('field_guide_active_city', 'Provence');
   }
   if (savedActiveCity && savedActiveCity.toLowerCase() === 'giverny') {
     savedActiveCity = 'Normandy';
-    localStorage.setItem('flaneur_active_city', 'Normandy');
+    localStorage.setItem('field_guide_active_city', 'Normandy');
   }
   // Auto-migrate legacy 'Italian Countryside' to 'Tuscany'
   if (savedActiveCity && savedActiveCity.toLowerCase() === 'italian countryside') {
     savedActiveCity = 'Tuscany';
-    localStorage.setItem('flaneur_active_city', 'Tuscany');
+    localStorage.setItem('field_guide_active_city', 'Tuscany');
   }
 
   if (savedActiveCity && (savedActiveCity === 'all' || cities.some(c => c.toLowerCase() === savedActiveCity.toLowerCase()))) {
@@ -6114,20 +5758,20 @@ async function syncWithSupabase(manual = false) {
       }
     } else if (activeCity.toLowerCase() === 'costa mesa') {
       activeCity = 'Orange County';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (['french countryside', 'avignon'].includes(activeCity.toLowerCase())) {
       activeCity = 'Provence';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (activeCity.toLowerCase() === 'giverny') {
       activeCity = 'Normandy';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (activeCity.toLowerCase() === 'italian countryside') {
       activeCity = 'Tuscany';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     } else if (activeCity !== 'all' && !cities.some(c => c.toLowerCase() === activeCity.toLowerCase())) {
       // If activeCity is no longer in Field Guide's cities list, fallback safely to Orange County
       activeCity = cities.find(c => c.toLowerCase() === 'orange county') || cities[0] || 'Orange County';
-      localStorage.setItem('flaneur_active_city', activeCity);
+      localStorage.setItem('field_guide_active_city', activeCity);
     }
 
     updateCityTriggerButton();
@@ -6218,15 +5862,6 @@ function setupEventListeners() {
     });
   });
 
-  // Near Me Toggle
-  btnNearMe.addEventListener('click', handleNearMeToggle);
-
-  // Day Loop Button
-  btnDayLoop.addEventListener('click', openDayLoopModal);
-
-  // Import KML Button
-  btnImportKml.addEventListener('click', () => openModal(modalKml));
-
   // Add Spot Button
   btnAddSpot.addEventListener('click', () => openAddSpotModal());
 
@@ -6292,7 +5927,7 @@ function setupEventListeners() {
 
     atlasViewCompact.addEventListener('click', () => {
       atlasViewMode = 'compact';
-      localStorage.setItem('flaneur_atlas_view', 'compact');
+      localStorage.setItem('field_guide_atlas_view', 'compact');
       atlasViewCompact.classList.add('active');
       atlasViewCards.classList.remove('active');
       renderCityManagerList();
@@ -6300,7 +5935,7 @@ function setupEventListeners() {
 
     atlasViewCards.addEventListener('click', () => {
       atlasViewMode = 'cards';
-      localStorage.setItem('flaneur_atlas_view', 'cards');
+      localStorage.setItem('field_guide_atlas_view', 'cards');
       atlasViewCards.classList.add('active');
       atlasViewCompact.classList.remove('active');
       renderCityManagerList();
@@ -6432,31 +6067,6 @@ function setupEventListeners() {
     }
   });
 
-  // KML Dropzone & File Input
-  kmlDropzone.addEventListener('click', () => kmlFileInput.click());
-  kmlFileInput.addEventListener('change', handleKmlFileSelected);
-  kmlDropzone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    kmlDropzone.classList.add('dragover');
-  });
-  kmlDropzone.addEventListener('dragleave', () => kmlDropzone.classList.remove('dragover'));
-  kmlDropzone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    kmlDropzone.classList.remove('dragover');
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      processKmlFile(e.dataTransfer.files[0]);
-    }
-  });
-  btnConfirmKmlImport.addEventListener('click', handleConfirmKmlImport);
-
-  // Loop Modal changes
-  loopStartSpot.addEventListener('change', updateLoopPreview);
-  loopMaxStops.addEventListener('change', updateLoopPreview);
-  btnDrawLoopMap.addEventListener('click', () => {
-    closeModal(modalLoop);
-    executeDrawLoopOnMap();
-  });
-
   // Add New City in Manager
   document.getElementById('btn-add-new-city').addEventListener('click', handleAddNewCity);
 
@@ -6506,7 +6116,7 @@ function setupEventListeners() {
   if (viewModeVisual && viewModeCompact) {
     const setViewMode = (mode) => {
       currentViewMode = mode;
-      localStorage.setItem('flaneur_view_mode', mode);
+      localStorage.setItem('field_guide_view_mode', mode);
       if (mode === 'compact') {
         viewModeCompact.classList.add('active');
         viewModeVisual.classList.remove('active');
@@ -6640,19 +6250,13 @@ function applyFiltersAndRender(resetPagination = true, targetSpotId = null) {
   });
 
   // Deterministic sorting
-  if (userCoords && isNearMeSorted) {
-    filtered.sort((a, b) => a.distanceKm - b.distanceKm);
-    distanceSortIndicator.style.display = 'inline';
-  } else {
-    distanceSortIndicator.style.display = 'none';
-    filtered.sort((a, b) => {
-      // Starred / Priority spots first
-      if (a.favorite && !b.favorite) return -1;
-      if (!a.favorite && b.favorite) return 1;
-      // Then alphabetical by name
-      return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
-    });
-  }
+  filtered.sort((a, b) => {
+    // Starred / Priority spots first
+    if (a.favorite && !b.favorite) return -1;
+    if (!a.favorite && b.favorite) return 1;
+    // Then alphabetical by name
+    return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+  });
 
   currentFilteredSpotsCache = filtered;
 
@@ -6724,16 +6328,13 @@ function renderSpotCards(allSpots, maxVisibleCount = SPOTS_PAGE_SIZE) {
   spotsToRender.forEach((spot, idx) => {
     const cat = CATEGORY_MAP.get(spot.category) || { label: 'spot', code: '·', iconSvg: '' };
     const mapsUrl = generateGoogleMapsPlaceUrl(spot);
-    const distBadge = spot.distanceKm !== undefined
-      ? `<span class="badge badge-distance">${formatDistanceAndWalk(spot.distanceKm)}</span>`
-      : '';
 
     const locationLabel = spot.neighborhood
       ? `${escapeHtml(spot.neighborhood)} · ${escapeHtml(spot.city)}`
       : escapeHtml(spot.city);
 
     // Fingerprint of all visual content to prevent unnecessary re-renders (including category)
-    const fingerprint = `${spot.category || ''}|${spot.photoUrl || ''}|${spot.name}|${spot.notes || ''}|${spot.status}|${spot.favorite ? 1 : 0}|${locationLabel}|${spot.hours || ''}|${distBadge}`;
+    const fingerprint = `${spot.category || ''}|${spot.photoUrl || ''}|${spot.name}|${spot.notes || ''}|${spot.status}|${spot.favorite ? 1 : 0}|${locationLabel}|${spot.hours || ''}`;
 
     let card = existingCards.get(spot.id);
 
@@ -6787,7 +6388,6 @@ function renderSpotCards(allSpots, maxVisibleCount = SPOTS_PAGE_SIZE) {
           <span class="badge badge-status-${spot.status}">
             ${spot.status === 'visited' ? 'visited' : 'wishlist'}
           </span>
-          ${distBadge}
           ${spot.hours ? `<span class="card-hours">· ${escapeHtml(spot.hours)}</span>` : ''}
         </div>
 
@@ -7043,46 +6643,6 @@ function deleteSpot(id) {
 }
 
 /**
- * Handle Near Me (Geolocation)
- */
-function handleNearMeToggle() {
-  if (!navigator.geolocation) {
-    alert('Geolocation is not supported by your browser.');
-    return;
-  }
-
-  if (isNearMeSorted) {
-    // Turn off
-    isNearMeSorted = false;
-    btnNearMe.classList.remove('btn-active');
-    btnNearMe.textContent = 'near me';
-    applyFiltersAndRender();
-    return;
-  }
-
-  btnNearMe.textContent = 'locating...';
-
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      userCoords = {
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude
-      };
-      isNearMeSorted = true;
-      btnNearMe.classList.add('btn-active');
-      btnNearMe.textContent = 'near me · active';
-      setUserLocation(userCoords.lat, userCoords.lng);
-      applyFiltersAndRender();
-    },
-    (err) => {
-      btnNearMe.textContent = 'near me';
-      alert('Could not retrieve your location: ' + err.message);
-    },
-    { enableHighAccuracy: true, timeout: 8000 }
-  );
-}
-
-/**
  * Open Add Spot Modal
  */
 function openAddSpotModal() {
@@ -7265,7 +6825,7 @@ function getCurrentCityBias() {
   if (currentCitySpots.length > 0) {
     return { lat: currentCitySpots[0].lat, lng: currentCitySpots[0].lng };
   }
-  return userCoords || null;
+  return null;
 }
 
 async function handleAutocompleteInput(e) {
@@ -7447,195 +7007,13 @@ async function handleGeocodeSearch() {
 }
 
 /**
- * KML File Processing
- */
-function handleKmlFileSelected(e) {
-  if (e.target.files && e.target.files.length > 0) {
-    processKmlFile(e.target.files[0]);
-  }
-}
-
-function processKmlFile(file) {
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const content = e.target.result;
-      const targetCity = kmlTargetCity.value;
-
-      // Check if file is a JSON backup
-      if (file.name.toLowerCase().endsWith('.json')) {
-        const parsed = JSON.parse(content);
-        if (parsed.spots && Array.isArray(parsed.spots)) {
-          pendingKmlSpots = parsed.spots;
-          if (parsed.cities && Array.isArray(parsed.cities)) {
-            parsed.cities.forEach(c => {
-              if (!cities.some(ci => ci.toLowerCase() === c.toLowerCase())) {
-                cities.push(c);
-              }
-            });
-            saveStoredCities(cities);
-            renderCityDropdowns();
-          }
-          kmlPreview.style.display = 'block';
-          kmlPreviewCount.textContent = `Found ${pendingKmlSpots.length} spots in backup:`;
-          kmlPreviewList.innerHTML = pendingKmlSpots.slice(0, 8).map(s => `<div>• ${escapeHtml(s.name)} (${s.category || 'spot'})</div>`).join('');
-          if (pendingKmlSpots.length > 8) {
-            kmlPreviewList.innerHTML += `<div style="font-style: italic; margin-top: 4px;">...and ${pendingKmlSpots.length - 8} more</div>`;
-          }
-          btnConfirmKmlImport.disabled = false;
-          return;
-        }
-      }
-
-      pendingKmlSpots = parseKML(content, targetCity);
-
-      if (pendingKmlSpots.length === 0) {
-        alert('No placemarks found in this KML file.');
-        return;
-      }
-
-      kmlPreview.style.display = 'block';
-      kmlPreviewCount.textContent = `Found ${pendingKmlSpots.length} spots in file:`;
-      kmlPreviewList.innerHTML = pendingKmlSpots.slice(0, 8).map(s => `<div>• ${escapeHtml(s.name)} (${s.category})</div>`).join('');
-      if (pendingKmlSpots.length > 8) {
-        kmlPreviewList.innerHTML += `<div style="font-style: italic; margin-top: 4px;">...and ${pendingKmlSpots.length - 8} more</div>`;
-      }
-      btnConfirmKmlImport.disabled = false;
-    } catch (err) {
-      alert('Error reading KML file: ' + err.message);
-    }
-  };
-  reader.readAsText(file);
-}
-
-function handleConfirmKmlImport() {
-  if (pendingKmlSpots.length === 0) return;
-
-  const targetCity = kmlTargetCity.value;
-  const count = pendingKmlSpots.length;
-  const toImport = pendingKmlSpots.map(s => ({ ...s, city: targetCity }));
-
-  spots = [...toImport, ...spots];
-  saveStoredSpots(spots);
-
-  // Sync imported spots to Supabase via batch push
-  const importedIds = toImport.map(s => s.id);
-  markSpotPendingUpsert(importedIds);
-  updateSyncStatus('syncing', `uploading ${count}...`);
-  pushSpotsToRemote(toImport).then((ok) => {
-    if (ok) {
-      clearSpotPendingUpsert(importedIds);
-      updatePendingOrSyncedStatus(`synced (${spots.length})`);
-    } else {
-      updateSyncStatus('offline', 'pending sync');
-    }
-  }).catch(err => {
-    console.warn('Batch upload failed:', err);
-    updateSyncStatus('offline', 'pending sync');
-  });
-
-  // Ensure target city is in stored cities list
-  const storedCities = getStoredCities();
-  if (!storedCities.some(c => c.toLowerCase() === targetCity.toLowerCase())) {
-    storedCities.push(targetCity);
-    saveStoredCities(storedCities);
-    cities = storedCities;
-    renderCityDropdowns();
-  }
-
-  // Switch to this city
-  activeCity = targetCity;
-  citySelect.value = targetCity;
-
-  closeModal(modalKml);
-  pendingKmlSpots = [];
-  kmlPreview.style.display = 'none';
-  btnConfirmKmlImport.disabled = true;
-
-  applyFiltersAndRender();
-  alert(`Successfully imported ${count} spots into ${targetCity}! Syncing to Supabase cloud.`);
-}
-
-/**
- * Day Loop Planner
- */
-function openDayLoopModal() {
-  const currentCitySpots = spots.filter(s => s.city.toLowerCase() === activeCity.toLowerCase());
-  if (currentCitySpots.length < 2) {
-    alert(`You need at least 2 spots in ${activeCity} to sequence a day loop.`);
-    return;
-  }
-
-  // Populate start spot dropdown
-  loopStartSpot.innerHTML = currentCitySpots.map(s => `
-    <option value="${s.id}">${escapeHtml(s.name)} (${s.neighborhood || s.category})</option>
-  `).join('');
-
-  updateLoopPreview();
-  openModal(modalLoop);
-}
-
-function updateLoopPreview() {
-  const currentCitySpots = spots.filter(s => s.city.toLowerCase() === activeCity.toLowerCase());
-  const startId = loopStartSpot.value;
-  const maxStops = parseInt(loopMaxStops.value, 10);
-
-  // Take subset of spots around start spot
-  const sequenced = sequenceDayLoop(currentCitySpots, startId).slice(0, maxStops);
-  const stats = calculateLoopStats(sequenced);
-
-  loopTotalDist.textContent = `${stats.totalDistanceKm.toFixed(1)} km`;
-  loopTotalTime.textContent = `${stats.totalMinutes} min`;
-  loopStopCount.textContent = sequenced.length;
-
-  loopTimeline.innerHTML = sequenced.map((spot, idx) => {
-    const cat = CATEGORY_MAP.get(spot.category) || { label: 'Spot', code: '·' };
-    const legInfo = idx < sequenced.length - 1 && stats.legs[idx]
-      ? `<div style="font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-muted); padding: 4px 0 4px 34px;">
-           ↓ ${stats.legs[idx].minutes} min walk (${(stats.legs[idx].distanceKm * 1000).toFixed(0)} m)
-         </div>`
-      : '';
-
-    return `
-      <div class="loop-step-card">
-        <div class="loop-step-number">${idx + 1}</div>
-        <div class="loop-step-info">
-          <div class="loop-step-name">${escapeHtml(spot.name)}</div>
-          <div class="loop-step-meta">${cat.label} · ${escapeHtml(spot.neighborhood || spot.city)} · ${spot.hours || 'Hours flexible'}</div>
-        </div>
-      </div>
-      ${legInfo}
-    `;
-  }).join('');
-
-  // Update navigation button link
-  const navUrl = generateMultiWaypointUrl(sequenced);
-  btnLaunchNavLoop.href = navUrl;
-}
-
-function executeDrawLoopOnMap() {
-  const currentCitySpots = spots.filter(s => s.city.toLowerCase() === activeCity.toLowerCase());
-  const startId = loopStartSpot.value;
-  const maxStops = parseInt(loopMaxStops.value, 10);
-  const sequenced = sequenceDayLoop(currentCitySpots, startId).slice(0, maxStops);
-
-  drawLoopPolyline(sequenced);
-
-  // Switch to map view on mobile if needed
-  if (window.innerWidth <= 820) {
-    mobileToggleMap.click();
-  }
-}
-
-/**
  * City Management & City Atlas (Concept 2: Typographic Cards Grid)
  */
 function setActiveCity(cityName) {
   activeCity = cityName;
-  localStorage.setItem('flaneur_active_city', cityName);
+  localStorage.setItem('field_guide_active_city', cityName);
   if (citySelect) citySelect.value = cityName;
   updateCityTriggerButton();
-  clearLoopPolyline();
   centerCityOnMap(activeCity, spots);
   applyFiltersAndRender();
 }
@@ -7677,13 +7055,6 @@ function renderCityDropdowns() {
 
   // Spot modal destination select
   spotCitySelect.innerHTML = cities.map(c => {
-    const meta = getCityMeta(c);
-    const typeNote = meta.type !== 'city' ? ` (${meta.typeLabel})` : '';
-    return `<option value="${c}">${c}${typeNote}</option>`;
-  }).join('');
-
-  // KML target destination select
-  kmlTargetCity.innerHTML = cities.map(c => {
     const meta = getCityMeta(c);
     const typeNote = meta.type !== 'city' ? ` (${meta.typeLabel})` : '';
     return `<option value="${c}">${c}${typeNote}</option>`;
@@ -8334,7 +7705,7 @@ function initAuthControls() {
 /**
  * Export to Google Maps Drawer (Quick-Save Checklist + Backup JSON)
  */
-const EXPORT_CHECKED_STORAGE_KEY = 'flaneur_maps_export_checked_v1';
+const EXPORT_CHECKED_STORAGE_KEY = 'field_guide_maps_export_checked_v1';
 let exportDrawerCity = 'all';
 let exportDrawerStatus = 'wishlist';
 

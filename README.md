@@ -1,47 +1,27 @@
-# Archival Field Guide — Day Loops & Personal City Index
+# Archival Field Guide — Personal City & Destination Index
 
-A zero-API, minimalist personal field guide designed to consolidate the travel workflow across:
-1. **Google MyMaps** (pre-trip research)
-2. **Google Maps Saved Lists** (in-city live proximity)
-3. **Step App** (post-trip permanent city guides & archives)
-
-Built with an editorial aesthetic for specialty coffee/matcha, independent ceramics studios, bakeries, literature, cinema, and seaside strolls.
+A minimalist personal field guide built with an editorial aesthetic for specialty coffee & matcha, independent ceramics studios, bakeries, literature, cinema, and seaside strolls.
 
 ---
 
-## The 3-State Lifecycle
+## Workflow
 
-Rather than maintaining three separate apps, every spot transitions seamlessly through one lifecycle:
-
-```
-[Wishlist] ──(In City: Near Me)──▶ [Visited] ──(Archived Guide)──▶ [Day Loops]
-(Pre-Trip)                          (Post-Trip)                     (Sequenced Strolls)
-```
-
-1. **Pre-Trip (Google MyMaps Replacement):**
-   - Drag & drop your exported Google MyMaps `.kml` files directly into Field Guide.
-   - Automatically extracts coordinates, names, notes, and auto-tags categories (Matcha, Ceramics, Pastry, Cinema, Wine, Surf).
-2. **On the Ground (Google Maps Lists Replacement):**
-   - Tap **"Near Me"** to trigger native browser geolocation (`navigator.geolocation`).
-   - Spots dynamically calculate real-time walking distance and sort nearest-to-farthest without paying for Google Distance Matrix APIs.
-   - Tap **"↗ Directions"** on any spot to open it in your native Apple Maps or Google Maps app for free walking directions.
-3. **Post-Visit (Step App Replacement):**
-   - Tap **"Mark Visited"** to save your personal field notes, favorites star, and visit date.
-   - Switch between **Wishlist** and **Visited** tabs to curate your permanent city guides for Tokyo, Paris, Los Angeles, Copenhagen, etc.
-4. **Day Loop Walking Sequencer:**
-   - Tap **"Day Loop"** and pick a morning starting spot (e.g. your favorite matcha bar).
-   - Field Guide runs a client-side Nearest Neighbor algorithm to sequence an optimized 3–5 stop walking arc without zig-zagging.
-   - 1-tap **"Open in Maps App"** multi-waypoint walking link.
+1. **Pre-Trip Planning (Wishlist):**
+   - Curate spots across cities, counties, and regions with notes, photos, categories, and interactive map pins.
+   - Use the **Export → Move to Google Maps** drawer to quickly save your city wishlist into a native Google Maps Saved List before a trip.
+2. **On the Ground:**
+   - Tap **view on maps ↗** on any spot card or map popup to open its live Google Maps place page for hours, reviews, and walking directions.
+3. **Post-Visit Archive (Visited):**
+   - Tap **mark visited** to save personal field notes and build permanent city guides you can share with friends in read-only mode.
 
 ---
 
-## 100% Free & Zero-API Stack
+## Stack
 
-- **Map Rendering:** Leaflet.js with Carto Positron tiles (warm, editorial, ad-free, open-source).
-- **Geocoding:** OpenStreetMap Nominatim (free public endpoint with zero API keys) or direct tap-on-map coordinate dropping.
-- **Distance & Routing Math:** Pure client-side Haversine & TSP heuristic in vanilla JavaScript.
-- **Navigation:** Native URL schemes (`maps.apple.com` and `google.com/maps/dir`).
-- **Data Persistence:** Local browser storage (`localStorage` / `IndexedDB`) with 1-click JSON backup export/import.
+- **Map Rendering:** Leaflet.js with Carto Positron tiles.
+- **Geocoding & Autocomplete:** Photon / OpenStreetMap Nominatim or direct tap-on-map coordinate dropping.
+- **Navigation:** Live Google Maps Place Search URLs (`google.com/maps/search`).
+- **Data Persistence:** Supabase cloud sync + local browser storage with 1-click JSON backup export.
 
 ---
 
