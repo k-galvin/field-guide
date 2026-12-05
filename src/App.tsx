@@ -387,7 +387,7 @@ export const App: React.FC<FieldGuideAppProps> = ({ embedded = false }) => {
 
                 <button
                   type="button"
-                  className={`archival-btn-secondary fg-icon-label-btn ${session ? 'fg-authed' : ''}`}
+                  className={`archival-btn-secondary fg-icon-label-btn fg-auth-btn ${session ? 'fg-authed' : ''}`}
                   onClick={() => setAuthModalOpen(true)}
                   title={session ? `Signed in as ${session.user?.email}` : 'Sign in to edit'}
                 >

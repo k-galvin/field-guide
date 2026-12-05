@@ -77,7 +77,9 @@
   flex-wrap: wrap;
 
   @media (max-width: 768px) {
-    padding: 0.75rem 1rem;
+    min-height: auto;
+    padding: 0.55rem 0.85rem;
+    gap: 0.5rem;
   }
 }
 
@@ -88,12 +90,26 @@
   flex: 1;
   min-width: 240px;
   flex-wrap: wrap;
+
+  @media (max-width: 768px) {
+    display: contents;
+  }
 }
 
 .fg-city-selector-wrap {
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
+
+  @media (max-width: 768px) {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+
+    .archival-overline {
+      display: none;
+    }
+  }
 }
 
 .fg-city-select {
@@ -119,6 +135,14 @@
     outline: none;
     border-color: colors.$accent-blue;
   }
+
+  @media (max-width: 768px) {
+    width: 100%;
+    min-width: 0;
+    height: 34px;
+    font-size: 13px;
+    padding: 0 1.85rem 0 0.65rem;
+  }
 }
 
 .fg-city-static {
@@ -132,6 +156,13 @@
   flex: 1;
   min-width: 180px;
   max-width: 360px;
+
+  @media (max-width: 768px) {
+    order: 3;
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+  }
 
   .fg-search-icon {
     position: absolute;
@@ -152,6 +183,10 @@
     font-size: 13px;
     border-radius: 0;
     transition: border-color 0.15s ease, background 0.15s ease;
+
+    @media (max-width: 768px) {
+      height: 34px;
+    }
 
     &:focus {
       outline: none;
@@ -194,12 +229,36 @@
     padding-top: 0;
     padding-bottom: 0;
   }
+
+  @media (max-width: 768px) {
+    order: 2;
+    gap: 0.35rem;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+
+    .archival-btn-primary,
+    .archival-btn-secondary {
+      height: 34px;
+    }
+  }
+}
+
+.field-guide-app--embedded {
+  @media (max-width: 768px) {
+    .fg-auth-btn {
+      display: none;
+    }
+  }
 }
 
 .fg-view-toggle {
   display: inline-flex;
   height: 36px;
   border: 1px solid rgba(colors.$primary-black, 0.14);
+
+  @media (max-width: 768px) {
+    height: 34px;
+  }
 
   button {
     background: colors.$white;
@@ -212,6 +271,10 @@
     align-items: center;
     justify-content: center;
     transition: all 0.15s ease;
+
+    @media (max-width: 768px) {
+      padding: 0 0.5rem;
+    }
 
     &:hover {
       color: colors.$text-black;
@@ -232,7 +295,7 @@
     color: colors.$accent-blue;
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 768px) {
     .fg-btn-text {
       display: none;
     }
@@ -256,7 +319,11 @@
   }
 
   @media (max-width: 768px) {
-    padding: 0.55rem 1rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+    padding: 0.5rem 0.85rem;
+    overflow-x: visible;
   }
 }
 
@@ -265,11 +332,18 @@
   align-items: center;
   border: 1px solid rgba(colors.$primary-black, 0.12);
   flex-shrink: 0;
+
+  @media (max-width: 768px) {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+  }
 }
 
 .fg-status-tab {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.3rem;
   background: colors.$white;
   border: none;
@@ -282,6 +356,12 @@
   color: colors.$text-medium-gray;
   cursor: pointer;
   white-space: nowrap;
+
+  @media (max-width: 768px) {
+    padding: 0.38rem 0.3rem;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
 
   &:last-child {
     border-right: none;
@@ -303,6 +383,16 @@
   align-items: center;
   gap: 0.4rem;
   flex-shrink: 0;
+
+  @media (max-width: 768px) {
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
 }
 
 .fg-cat-chip {
