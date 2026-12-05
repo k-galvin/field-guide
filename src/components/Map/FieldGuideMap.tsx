@@ -127,13 +127,12 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
     return div;
   };
 
+  const markerStateRef = useRef<Map<string, string>>(new Map());
+
   const renderMarkers = () => {
     const map = mapRef.current;
     const layer = markersLayerRef.current;
     if (!map || !layer) return;
-
-    layer.clearLayers();
-    markerMapRef.current.clear();
 
     const validSpots = spotsRef.current.filter(
       (s) => typeof s.lat === 'number' && typeof s.lng === 'number' && (s.lat !== 0 || s.lng !== 0)
@@ -144,20 +143,81 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
       ? validSpots.filter((s) => s.id === activeSpotIdRef.current || bounds.contains([s.lat, s.lng]))
       : validSpots;
 
-    const toRender = visible.slice(0, 350);
+    // Cap rendered DOM markers at 350, but distribute evenly across cities so
+    // the world view shows pins on every continent instead of slicing only the first 350.
+    let toRender: Spot[];
+    if (visible.length <= 350) {
+      toRender = visible;
+    } else {
+      const byCity = new Map<string, Spot[]>();
+      let activeSpot: Spot | null = null;
+      for (const s of visible) {
+        if (s.id === activeSpotIdRef.current) {
+          activeSpot = s;
+          continue;
+        }
+        const key = (s.city || 'other').toLowerCase();
+        const list = byCity.get(key);
+        if (list) list.push(s);
+        else byCity.set(key, [s]);
+      }
+      toRender = activeSpot ? [activeSpot] : [];
+      const queues = Array.from(byCity.values());
+      let idx = 0;
+      while (toRender.length < 350) {
+        let addedAny = false;
+        for (const q of queues) {
+          if (idx < q.length) {
+            toRender.push(q[idx]);
+            addedAny = true;
+            if (toRender.length >= 350) break;
+          }
+        }
+        if (!addedAny) break;
+        idx++;
+      }
+    }
 
+    const nextIds = new Set(toRender.map((s) => s.id));
+
+    // Remove markers no longer in the visible set (never remove an open active marker)
+    for (const [id, marker] of markerMapRef.current.entries()) {
+      if (!nextIds.has(id)) {
+        layer.removeLayer(marker);
+        markerMapRef.current.delete(id);
+        markerStateRef.current.delete(id);
+      }
+    }
+
+    // Add new markers or update existing ones in place (preserves open popups!)
     for (const spot of toRender) {
       const isActive = spot.id === activeSpotIdRef.current;
+      const stateKey = `${spot.category}|${spot.favorite}|${spot.status}|${isActive}|${spot.lat}|${spot.lng}`;
+      const existing = markerMapRef.current.get(spot.id);
+
+      if (existing) {
+        if (markerStateRef.current.get(spot.id) !== stateKey) {
+          existing.setLatLng([spot.lat, spot.lng]);
+          existing.setIcon(createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', isActive));
+          existing.setZIndexOffset(isActive ? 2500 : spot.favorite ? 50 : 0);
+          markerStateRef.current.set(spot.id, stateKey);
+        }
+        continue;
+      }
+
       const marker = L.marker([spot.lat, spot.lng], {
         icon: createMarkerIcon(spot.category, spot.favorite, spot.status === 'visited', isActive),
         zIndexOffset: isActive ? 2500 : spot.favorite ? 50 : 0,
       });
 
-      marker.bindPopup(() => createPopupContent(spot), {
-        maxWidth: 270,
-        minWidth: 220,
-        className: 'fg-leaflet-popup',
-      });
+      marker.bindPopup(
+        () => createPopupContent(spotsRef.current.find((s) => s.id === spot.id) || spot),
+        {
+          maxWidth: 270,
+          minWidth: 220,
+          className: 'fg-leaflet-popup',
+        }
+      );
 
       marker.on('click', () => {
         selectedFromMapRef.current = true;
@@ -166,6 +226,7 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
 
       marker.addTo(layer);
       markerMapRef.current.set(spot.id, marker);
+      markerStateRef.current.set(spot.id, stateKey);
     }
   };
 
@@ -243,6 +304,7 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
       mapRef.current = null;
       markersLayerRef.current = null;
       markerMapRef.current.clear();
+      markerStateRef.current.clear();
       lastCenteredCityRef.current = null;
     };
   }, []);
