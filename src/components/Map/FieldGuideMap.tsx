@@ -63,6 +63,8 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
   const onSelectSpotRef = useRef(onSelectSpot);
   const onEditSpotRef = useRef(onEditSpot);
   const lastCenteredCityRef = useRef<string | null>(null);
+  const lastFocusedSpotIdRef = useRef<string | null>(null);
+  const selectedFromMapRef = useRef<boolean>(false);
   const hasFallenBackTileRef = useRef(false);
 
   spotsRef.current = spots;
@@ -158,6 +160,7 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
       });
 
       marker.on('click', () => {
+        selectedFromMapRef.current = true;
         onSelectSpotRef.current(spot.id);
       });
 
@@ -302,13 +305,28 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
   // Pan & open popup when activeSpotId changes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !activeSpotId) return;
+    if (!map || !activeSpotId) {
+      lastFocusedSpotIdRef.current = null;
+      selectedFromMapRef.current = false;
+      return;
+    }
 
     const spot = spots.find((s) => s.id === activeSpotId);
     if (!spot || (spot.lat === 0 && spot.lng === 0)) return;
 
-    const targetZoom = Math.max(map.getZoom(), 14);
-    map.setView([spot.lat, spot.lng], targetZoom, { animate: true });
+    const isNewSelection = lastFocusedSpotIdRef.current !== activeSpotId;
+    const fromMapClick = selectedFromMapRef.current;
+    lastFocusedSpotIdRef.current = activeSpotId;
+    selectedFromMapRef.current = false;
+
+    if (isNewSelection && !fromMapClick) {
+      const currentZoom = map.getZoom();
+      if (currentZoom < 12) {
+        map.setView([spot.lat, spot.lng], 13, { animate: true, duration: 0.55 });
+      } else {
+        map.panTo([spot.lat, spot.lng], { animate: true, duration: 0.45 });
+      }
+    }
 
     const marker = markerMapRef.current.get(spot.id);
     if (marker && !marker.isPopupOpen()) {
