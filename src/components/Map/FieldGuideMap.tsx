@@ -321,8 +321,8 @@ export const FieldGuideMap: React.FC<FieldGuideMapProps> = ({
 
     if (isNewSelection && !fromMapClick) {
       const currentZoom = map.getZoom();
-      if (currentZoom < 12) {
-        map.setView([spot.lat, spot.lng], 13, { animate: true, duration: 0.55 });
+      if (currentZoom < 10) {
+        map.setView([spot.lat, spot.lng], 12, { animate: true, duration: 0.55 });
       } else {
         map.panTo([spot.lat, spot.lng], { animate: true, duration: 0.45 });
       }
