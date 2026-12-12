@@ -27,17 +27,14 @@ A minimalist personal field guide built with an editorial aesthetic for specialt
 
 ## Quickstart
 
-Run locally using Python's built-in server:
+Built with **React 19 + Vite + TypeScript + Sass** (also mounted inside `archival-suite` as **VOL. 03 — Field Guide**).
 
 ```bash
-# Start local server
-npm start
-# or: python3 -m http.server 3000
+npm install
+npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-To run verification tests:
+To build for production:
 ```bash
-npm test
+npm run build
 ```
