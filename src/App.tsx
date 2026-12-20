@@ -41,6 +41,7 @@ import {
 import { Spine } from './components/Layout/Spine';
 import { FieldGuideMap } from './components/Map/FieldGuideMap';
 import { SpotCard } from './components/Spots/SpotCard';
+import { DrinkOrderGuide } from './components/Spots/DrinkOrderGuide';
 import { SpotModal } from './components/Modals/SpotModal';
 import { AuthModal } from './components/Modals/AuthModal';
 import { ShareModal } from './components/Modals/ShareModal';
@@ -488,6 +489,11 @@ export const App: React.FC<FieldGuideAppProps> = ({ embedded = false }) => {
               </span>
               {syncLabel && !isReadOnly && <span className="fg-sync-pill">{syncLabel}</span>}
             </div>
+
+            {!isReadOnly &&
+              (activeCategory === 'cocktails_nightlife' ||
+                activeCategory === 'wine_small_plates' ||
+                activeCategory === 'food_dining') && <DrinkOrderGuide />}
 
             {filteredSpots.length === 0 ? (
               <div className="fg-empty-state">
